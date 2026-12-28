@@ -36,6 +36,19 @@ jobs:
           PAGES_BASE_PATH: /Dawn-Planner-App/
         run: npm run build
 
+      - name: Verify build output
+        run: |
+          set -eu
+          if grep -q 'quasar:entry-point' dist/spa/index.html; then
+            echo "::error::dist/spa/index.html is still the unbuilt Quasar source file"
+            exit 1
+          fi
+          if ! grep -q 'type="module"' dist/spa/index.html; then
+            echo "::error::dist/spa/index.html is missing the compiled module script"
+            exit 1
+          fi
+          test -f dist/spa/assets/sql-wasm.wasm
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
