@@ -14,12 +14,15 @@ export const CLAY_COLORS = [
 export const HABIT_ICONS = [
   'droplets', 'dumbbell', 'book-open', 'brain', 'heart-pulse', 'sun', 'moon', 'footprints',
   'salad', 'bed', 'pen-line', 'music', 'walk', 'bike', 'pill', 'leaf', 'coffee', 'sparkles',
-  'smile', 'shield', 'timer', 'wallet', 'phone-off', 'stretch-horizontal', 'apple', 'glass-water'
+  'smile', 'shield', 'timer', 'wallet', 'phone-off', 'stretch-horizontal', 'apple', 'glass-water',
+  'badminton', 'table-tennis', 'volleyball', 'basketball', 'soccer', 'waves', 'person-standing',
+  'weight', 'bow-arrow', 'medal', 'goal'
 ]
 
 export const GOAL_ICONS = [
   'target', 'trophy', 'rocket', 'heart', 'briefcase', 'graduation-cap', 'piggy-bank', 'plane',
-  'home', 'camera', 'music', 'dumbbell', 'book-open', 'palette', 'globe', 'star', 'sprout', 'mountain'
+  'home', 'camera', 'music', 'dumbbell', 'book-open', 'palette', 'globe', 'star', 'sprout', 'mountain',
+  'medal', 'badminton', 'basketball', 'soccer', 'volleyball'
 ]
 
 export const GOAL_COLORS = ['#DCD2FF', '#FFC9B5', '#C9EBD9', '#C9E1FA', '#FFE8A8', '#F5C9D9']

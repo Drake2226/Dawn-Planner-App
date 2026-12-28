@@ -94,6 +94,8 @@
             }"
             :aria-label="`${formatLongDate(cell.iso, false)}${entriesByDate.has(cell.iso) ? ', has journal entries' : ''}${moodsByDate.has(cell.iso) ? ', has a mood log' : ''}`"
             :aria-pressed="dateFilter === cell.iso"
+            aria-haspopup="dialog"
+            :aria-expanded="daySheetOpen && daySheetDate === cell.iso"
             @click="selectCalendarDate(cell)"
           >
             <span>{{ cell.day }}</span>
@@ -250,6 +252,86 @@
       :current-note="selectedMoodLog?.note || ''"
     />
 
+    <!-- Day detail sheet -->
+    <ClaySheet v-model="daySheetOpen" :title="formatLongDate(daySheetDate)" :subtitle="daySheetSubtitle">
+      <div class="stack-sm">
+        <button
+          v-if="dayMood"
+          type="button"
+          class="mood-log-row day-mood-row"
+          :aria-label="`Edit mood for ${formatLongDate(daySheetDate, false)}`"
+          @click="openMoodSheet(daySheetDate)"
+        >
+          <span class="mood-log-emoji" :style="{ background: moodMeta(dayMood.mood)?.color || '#E3DEE2' }">
+            {{ moodMeta(dayMood.mood)?.emoji || '🙂' }}
+          </span>
+          <div class="grow">
+            <p class="list-title">{{ moodMeta(dayMood.mood)?.label || dayMood.mood }}</p>
+            <p class="list-sub">{{ dayMood.note || 'Mood check-in logged' }}</p>
+          </div>
+          <Pencil :size="15" class="day-mood-edit" />
+        </button>
+        <button v-else type="button" class="day-mood-empty" @click="openMoodSheet(daySheetDate)">
+          <SmilePlus :size="17" />
+          <span>Log how you felt that day</span>
+        </button>
+
+        <p class="day-section-label">
+          {{ dayEntries.length ? `${dayEntries.length} ${dayEntries.length === 1 ? 'entry' : 'entries'}` : 'Journal' }}
+        </p>
+
+        <div v-if="dayLoading" class="page-loading" style="padding: 6px 0">
+          <div class="boot-spinner"></div>
+        </div>
+
+        <div v-else-if="dayEntries.length" class="stack-sm">
+          <ClayCard
+            v-for="entry in dayEntries"
+            :key="entry.id"
+            padding="md"
+            interactive
+            role="button"
+            tabindex="0"
+            class="entry-card"
+            @click="openEditEntry(entry)"
+            @keydown.enter="openEditEntry(entry)"
+          >
+            <div class="entry-head">
+              <div class="grow">
+                <p class="entry-title">{{ entry.title }}</p>
+                <p class="entry-sub">
+                  {{ entry.category }}<template v-if="entry.mood && moodMeta(entry.mood)"> · {{ moodMeta(entry.mood).emoji }} {{ moodMeta(entry.mood).label }}</template>
+                </p>
+              </div>
+              <button
+                type="button"
+                class="icon-btn icon-btn--sm entry-star"
+                :class="{ 'is-favorite': Number(entry.is_favorite) }"
+                :aria-label="Number(entry.is_favorite) ? `Remove ${entry.title} from favorites` : `Favorite ${entry.title}`"
+                :aria-pressed="Boolean(Number(entry.is_favorite))"
+                @click.stop="toggleFavorite(entry)"
+              >
+                <Star :size="17" :fill="Number(entry.is_favorite) ? 'currentColor' : 'none'" />
+              </button>
+            </div>
+            <p v-if="excerpt(entry)" class="entry-excerpt entry-excerpt--tight">{{ excerpt(entry) }}</p>
+          </ClayCard>
+        </div>
+
+        <div v-else class="day-empty">
+          <p class="day-empty-title">Nothing written for this day</p>
+          <p class="tiny">A few honest lines are worth more than a perfect page.</p>
+        </div>
+      </div>
+
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="showDayInList">Show in list</button>
+        <button type="button" class="btn btn-primary" @click="openNewEntry(daySheetDate)">
+          <NotebookPen :size="16" /> Write
+        </button>
+      </template>
+    </ClaySheet>
+
     <!-- Mood history sheet -->
     <ClaySheet v-model="moodHistoryOpen" title="Mood history" subtitle="Your recent check-ins, newest first.">
       <div v-if="moodLogs.length" class="stack-sm">
@@ -316,18 +398,18 @@ import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
 import { MOOD_MAP, PAGE_SIZE, WEEKDAYS_SHORT, JOURNAL_CATEGORIES_FALLBACK } from 'src/utils/constants'
-import { buildMonthGrid, formatLongDate, monthKey, shiftMonth, startOfWeek, addDays, todayISO } from 'src/utils/dates'
+import { buildMonthGrid, formatLongDate, formatRelativeDay as relativeDay, monthKey, shiftMonth, startOfWeek, addDays, todayISO } from 'src/utils/dates'
 import { richExcerpt } from 'src/utils/html'
 import { journalPromptFor } from 'src/utils/journal'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import {
-  countJournalEntries, getMoodByDate, listJournalEntries, listJournalEntriesInRange, listMoods, listMoodsInRange
+  countJournalEntries, getJournalEntriesByDate, getMoodByDate, listJournalEntries, listJournalEntriesInRange, listMoods, listMoodsInRange
 } from 'src/database/repositories/journalRepository'
 import { deleteJournalEntryById, removeMood, toggleJournalFavorite } from 'src/services/JournalService'
 
 const ui = useUiStore()
 const settings = useSettingsStore()
-const { date, relativeDay } = useFormat()
+const { date } = useFormat()
 
 const today = ref(todayISO())
 const loadingEntries = ref(false)
@@ -348,6 +430,12 @@ const moodHistoryOpen = ref(false)
 const calendarMonth = ref(monthKey(today.value))
 const calendarEntries = ref([])
 const calendarMoods = ref([])
+
+const daySheetOpen = ref(false)
+const daySheetDate = ref(today.value)
+const dayEntries = ref([])
+const dayMood = ref(null)
+const dayLoading = ref(false)
 
 const categories = ref(JOURNAL_CATEGORIES_FALLBACK.map(name => ({ name })))
 
@@ -413,6 +501,15 @@ const moodsByDate = computed(() => {
     map.set(log.log_date, { ...log, ...(MOOD_MAP[log.mood] || {}) })
   }
   return map
+})
+
+const daySheetSubtitle = computed(() => {
+  const parts = [relativeDay(daySheetDate.value)]
+  if (dayEntries.value.length) {
+    parts.push(`${dayEntries.value.length} ${dayEntries.value.length === 1 ? 'entry' : 'entries'}`)
+  }
+  if (dayMood.value) parts.push('mood logged')
+  return parts.join(' · ')
 })
 
 const hasActiveFilters = computed(() => Boolean(filters.category || filters.favoritesOnly || dateFilter.value || searchTerm.value.trim()))
@@ -524,11 +621,12 @@ function refreshAll() {
   loadMoods()
   loadCalendar()
   loadEntries(true)
+  if (daySheetOpen.value) loadDayDetails(daySheetDate.value)
 }
 
-function openNewEntry() {
+function openNewEntry(iso) {
   editingEntry.value = null
-  editorDefaultDate.value = dateFilter.value || today.value
+  editorDefaultDate.value = iso || dateFilter.value || today.value
   editorOpen.value = true
 }
 
@@ -635,14 +733,41 @@ function goCalendarToday() {
 }
 
 function selectCalendarDate(cell) {
-  if (dateFilter.value === cell.iso) {
-    dateFilter.value = ''
-    return
-  }
   if (monthKey(cell.iso) !== calendarMonth.value) {
     calendarMonth.value = monthKey(cell.iso)
   }
   dateFilter.value = cell.iso
+  openDaySheet(cell.iso)
+}
+
+async function openDaySheet(iso) {
+  daySheetDate.value = iso || today.value
+  daySheetOpen.value = true
+  await loadDayDetails(daySheetDate.value)
+}
+
+async function loadDayDetails(iso) {
+  const target = iso || daySheetDate.value
+  dayLoading.value = true
+  try {
+    const [rows, mood] = await Promise.all([getJournalEntriesByDate(target), getMoodByDate(target)])
+    if (daySheetDate.value !== target) return
+    dayEntries.value = rows
+    dayMood.value = mood
+  } catch (err) {
+    console.error('[Dawn Planner] Day details failed to load:', err)
+    if (daySheetDate.value === target) {
+      dayEntries.value = []
+      dayMood.value = null
+      ui.notify(err?.message || 'That day could not be loaded.', 'error')
+    }
+  } finally {
+    if (daySheetDate.value === target) dayLoading.value = false
+  }
+}
+
+function showDayInList() {
+  daySheetOpen.value = false
   nextTick(() => {
     entriesSectionEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   })
@@ -1082,6 +1207,69 @@ onBeforeUnmount(() => {
   font-size: 0.72rem;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.day-mood-row {
+  width: 100%;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.day-mood-row:active {
+  transform: scale(0.99);
+}
+
+.day-mood-edit {
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+
+.day-mood-empty {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--border-soft);
+  border-radius: 17px;
+  background: var(--input-bg);
+  color: var(--text-soft);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.day-mood-empty:active {
+  transform: scale(0.99);
+}
+
+.day-section-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+  margin: 4px 2px 0;
+}
+
+.day-empty {
+  text-align: center;
+  padding: 12px 8px 18px;
+}
+
+.day-empty-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.entry-excerpt--tight {
+  -webkit-line-clamp: 2;
 }
 
 .action-row {

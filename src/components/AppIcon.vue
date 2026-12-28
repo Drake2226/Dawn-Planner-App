@@ -11,8 +11,10 @@ import {
   PiggyBank, Plane, Home, Camera, Palette, Globe, Star, Sprout, Mountain, Flame, Crown,
   NotebookPen, Feather, Flag, BookOpenCheck, Library, CheckCircle2, ListChecks, Award, Folder,
   ShoppingBag, Utensils, Bus, Receipt, PartyPopper, Laptop, Gift, TrendingUp, Book, Cake,
-  Stethoscope, Users, Palmtree, Lightbulb, MoreHorizontal, User
+  Stethoscope, Users, Palmtree, Lightbulb, MoreHorizontal, User,
+  Volleyball, Waves, PersonStanding, Weight, BowArrow, Medal, Goal
 } from 'lucide-vue-next'
+import { BadmintonIcon, TableTennisIcon, BasketballIcon, SoccerIcon } from './icons/sportGlyphs'
 
 const ICONS = {
   droplets: Droplets,
@@ -81,7 +83,21 @@ const ICONS = {
   palmtree: Palmtree,
   lightbulb: Lightbulb,
   'more-horizontal': MoreHorizontal,
-  user: User
+  user: User,
+
+  // Sport / movement
+  walk: Footprints,
+  badminton: BadmintonIcon,
+  'table-tennis': TableTennisIcon,
+  basketball: BasketballIcon,
+  soccer: SoccerIcon,
+  volleyball: Volleyball,
+  waves: Waves,
+  'person-standing': PersonStanding,
+  weight: Weight,
+  'bow-arrow': BowArrow,
+  medal: Medal,
+  goal: Goal
 }
 
 const props = defineProps({

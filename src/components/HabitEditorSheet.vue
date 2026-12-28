@@ -344,7 +344,7 @@ watch(
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 7px;
-  max-height: 148px;
+  max-height: 190px;
   overflow-y: auto;
   padding: 4px 2px;
 }
