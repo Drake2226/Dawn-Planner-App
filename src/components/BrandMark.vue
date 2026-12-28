@@ -2,7 +2,7 @@
   <span class="brand-mark" :style="markStyle" aria-hidden="true">
     <img
       class="brand-mark__img"
-      src="/assets/Dawn_Planner_logo_no_background.png"
+      :src="logoUrl"
       alt=""
       width="1299"
       height="1211"
@@ -18,6 +18,8 @@ import { computed } from 'vue'
 const props = defineProps({
   size: { type: Number, default: 64 }
 })
+
+const logoUrl = `${import.meta.env.BASE_URL}assets/Dawn_Planner_logo_no_background.png`
 
 const markStyle = computed(() => ({
   width: `${props.size}px`,

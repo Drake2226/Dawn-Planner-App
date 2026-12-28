@@ -34,6 +34,7 @@ async function setupWebComponent() {
   if (!document.querySelector('jeep-sqlite')) {
     const element = document.createElement('jeep-sqlite')
     element.setAttribute('style', 'display:none')
+    element.setAttribute('wasmpath', `${import.meta.env.BASE_URL}assets`)
     document.body.appendChild(element)
   }
   await customElements.whenDefined('jeep-sqlite')

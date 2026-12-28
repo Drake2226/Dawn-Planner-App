@@ -15,7 +15,7 @@ export default defineConfig(() => {
         node: 'node24'
       },
       vueRouterMode: 'hash',
-      publicPath: '/',
+      publicPath: process.env.PAGES_BASE_PATH || '/',
       sourceMap: false,
       htmlMinify: true,
       alias: {
