@@ -1,0 +1,38 @@
+import { execute, query } from 'src/database/connection'
+import { INDEX_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from 'src/database/schema/schema'
+
+// Each migration is applied once, in order, and the version is stored in PRAGMA user_version.
+export const migrations = [
+  {
+    version: 1,
+    name: 'initial_schema',
+    statements: [...SCHEMA_STATEMENTS, ...INDEX_STATEMENTS]
+  }
+]
+
+export async function getSchemaVersion() {
+  try {
+    const rows = await query('PRAGMA user_version')
+    const row = rows[0] || {}
+    return Number(row.user_version ?? 0)
+  } catch {
+    return 0
+  }
+}
+
+export async function runMigrations() {
+  let current = await getSchemaVersion()
+  const applied = []
+
+  for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
+    if (migration.version <= current) continue
+    for (const statement of migration.statements) {
+      await execute(statement)
+    }
+    await execute(`PRAGMA user_version = ${migration.version}`)
+    current = migration.version
+    applied.push(migration.version)
+  }
+
+  return { from: current, version: current, applied, target: SCHEMA_VERSION }
+}

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#FFF8EF" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Dawn Planner - a private, offline-first personal life planner." />
+    <title>Dawn Planner</title>
+    <link rel="icon" href="/assets/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
+    <link rel="manifest" href="/assets/site.webmanifest" />
+    <style>
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 50% 40%, rgba(255, 232, 168, 0.62), rgba(255, 232, 168, 0) 34%),
+          #fff8ef;
+        color: #45434a;
+        font-family: 'Nunito Variable', 'Nunito', 'Segoe UI', system-ui, sans-serif;
+      }
+      #app-splash::before,
+      #app-splash::after {
+        content: '';
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(46px);
+        pointer-events: none;
+      }
+      #app-splash::before {
+        width: 260px;
+        height: 260px;
+        top: -70px;
+        left: -80px;
+        background: #ffc9b5;
+        opacity: 0.62;
+        animation: splash-drift-a 9s ease-in-out infinite alternate;
+      }
+      #app-splash::after {
+        width: 280px;
+        height: 280px;
+        right: -90px;
+        bottom: -90px;
+        background: #dcd2ff;
+        opacity: 0.58;
+        animation: splash-drift-b 11s ease-in-out infinite alternate;
+      }
+      #app-splash .splash-mark {
+        position: relative;
+        z-index: 1;
+        width: 112px;
+        height: 112px;
+        border-radius: 28px;
+        overflow: hidden;
+        background: #fff8ef;
+        box-shadow:
+          8px 9px 20px rgba(169, 120, 98, 0.25),
+          -6px -6px 16px rgba(255, 255, 255, 0.8);
+        animation: splash-pop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      }
+      #app-splash .splash-mark img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      #app-splash .splash-name {
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        animation: splash-fade 0.5s ease 0.15s both;
+      }
+      @keyframes splash-pop {
+        from {
+          opacity: 0;
+          transform: translateY(10px) scale(0.86);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes splash-fade {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes splash-drift-a {
+        from {
+          transform: translate(0, 0);
+        }
+        to {
+          transform: translate(26px, 22px);
+        }
+      }
+      @keyframes splash-drift-b {
+        from {
+          transform: translate(0, 0);
+        }
+        to {
+          transform: translate(-24px, -18px);
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        #app-splash {
+          background:
+            radial-gradient(circle at 50% 40%, rgba(234, 213, 158, 0.24), rgba(234, 213, 158, 0) 36%),
+            #2a2830;
+          color: #f8f2ec;
+        }
+        #app-splash::before {
+          background: #e2b09f;
+          opacity: 0.34;
+        }
+        #app-splash::after {
+          background: #c8bdea;
+          opacity: 0.32;
+        }
+        #app-splash .splash-mark {
+          box-shadow:
+            8px 9px 20px rgba(0, 0, 0, 0.4),
+            -5px -5px 14px rgba(255, 255, 255, 0.05);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-splash::before,
+        #app-splash::after,
+        #app-splash .splash-mark,
+        #app-splash .splash-name {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app-splash" aria-hidden="true">
+      <div class="splash-mark">
+        <img src="/assets/Dawn_Planner_logo.png" alt="" width="112" height="112" decoding="async" />
+      </div>
+      <p class="splash-name">Dawn Planner</p>
+    </div>
+    <!-- quasar:entry-point -->
+  </body>
+</html>

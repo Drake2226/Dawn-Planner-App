@@ -1,0 +1,210 @@
+import * as wellnessRepo from 'src/database/repositories/wellnessRepository'
+import { getSetting, setSetting } from 'src/database/repositories/settingsRepository'
+import { piniaInstance } from 'src/stores'
+import { useSettingsStore } from 'src/stores/settings'
+import { useUiStore } from 'src/stores/ui'
+import { XP_REWARDS } from 'src/utils/gamification'
+import { clamp } from 'src/utils/format'
+import { WATER_CUP_ML } from 'src/utils/constants'
+import { addDays, datesInRange, isValidISO, sleepDurationMinutes, todayISO } from 'src/utils/dates'
+import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+
+export const WELLNESS_GOALS_KEY = 'wellness_goals'
+
+export const DEFAULT_WELLNESS_GOALS = {
+  water_goal: 8,
+  sleep_goal: 8,
+  meditation_goal: 10,
+  breathing_goal: 1
+}
+
+function uiRef() {
+  return useUiStore(piniaInstance)
+}
+
+function settingsRef() {
+  return useSettingsStore(piniaInstance)
+}
+
+export async function getWellnessGoals() {
+  const saved = await getSetting(WELLNESS_GOALS_KEY, null)
+  return { ...DEFAULT_WELLNESS_GOALS, ...(saved && typeof saved === 'object' ? saved : {}) }
+}
+
+function normalizeGoals(input = {}) {
+  return {
+    water_goal: Math.round(clamp(Number(input.water_goal) || DEFAULT_WELLNESS_GOALS.water_goal, 1, 30)),
+    sleep_goal: Math.round(clamp(Number(input.sleep_goal) || DEFAULT_WELLNESS_GOALS.sleep_goal, 3, 16) * 10) / 10,
+    meditation_goal: Math.round(clamp(Number(input.meditation_goal) || DEFAULT_WELLNESS_GOALS.meditation_goal, 1, 240)),
+    breathing_goal: Math.round(clamp(Number(input.breathing_goal) || DEFAULT_WELLNESS_GOALS.breathing_goal, 1, 20))
+  }
+}
+
+export async function saveWellnessGoals(input) {
+  const goals = normalizeGoals(input)
+  await setSetting(WELLNESS_GOALS_KEY, goals)
+  const today = todayISO()
+  await wellnessRepo.ensureWellnessLog(today, goals)
+  await wellnessRepo.updateWellnessLog(today, goals)
+  uiRef().notify('Daily wellness goals updated')
+  uiRef().bump()
+  return goals
+}
+
+export async function getWellnessDay(date = todayISO()) {
+  if (!isValidISO(date)) throw new Error('Invalid wellness date.')
+  const goals = await getWellnessGoals()
+  const log = await wellnessRepo.ensureWellnessLog(date, goals)
+  const [waterLogs, sleep] = await Promise.all([
+    wellnessRepo.getWaterLogsForDate(date),
+    wellnessRepo.getSleepLog(date)
+  ])
+  return {
+    date,
+    log,
+    waterLogs,
+    cups: waterLogs.length,
+    waterMl: waterLogs.reduce((total, logItem) => total + (Number(logItem.amount_ml) || WATER_CUP_ML), 0),
+    waterGoal: Number(log.water_goal) || goals.water_goal,
+    sleepGoal: Number(log.sleep_goal) || goals.sleep_goal,
+    meditationGoal: Number(log.meditation_goal) || goals.meditation_goal,
+    breathingGoal: Number(log.breathing_goal) || goals.breathing_goal,
+    sleep
+  }
+}
+
+export async function addWaterCup(date = todayISO()) {
+  if (!isValidISO(date)) throw new Error('Invalid wellness date.')
+  const goals = await getWellnessGoals()
+  const log = await wellnessRepo.ensureWellnessLog(date, goals)
+  const before = await wellnessRepo.getWaterLogsForDate(date)
+  const target = Number(log.water_goal) || goals.water_goal
+  await wellnessRepo.addWaterLog(date, WATER_CUP_ML)
+  const afterCount = before.length + 1
+
+  if (afterCount >= target && before.length < target) {
+    uiRef().notify('Water goal reached! 💧', 'success', 2800)
+    if (settingsRef().gamification) {
+      await awardXp(XP_REWARDS.WATER_GOAL)
+      await evaluateAchievements()
+    }
+  }
+  uiRef().bump()
+  return afterCount
+}
+
+export async function removeLastWaterCup(date = todayISO()) {
+  const logs = await wellnessRepo.getWaterLogsForDate(date)
+  if (logs.length) {
+    await wellnessRepo.removeWaterLog(logs[logs.length - 1].id)
+    uiRef().bump()
+  }
+  return Math.max(0, logs.length - 1)
+}
+
+export async function saveSleepLog(date, form) {
+  if (!isValidISO(date)) throw new Error('Choose a valid sleep date.')
+  const bedtime = String(form.bedtime || '').slice(0, 5)
+  const wakeTime = String(form.wake_time || '').slice(0, 5)
+  if (!/^\d{2}:\d{2}$/.test(bedtime) || !/^\d{2}:\d{2}$/.test(wakeTime)) {
+    throw new Error('Enter a bedtime and a wake-up time.')
+  }
+  const duration = sleepDurationMinutes(bedtime, wakeTime)
+  if (duration <= 0 || duration > 24 * 60) throw new Error('Sleep duration must be between 1 minute and 24 hours.')
+  const quality = Math.round(clamp(Number(form.quality) || 3, 1, 5))
+  const saved = await wellnessRepo.upsertSleepLog(date, {
+    bedtime,
+    wake_time: wakeTime,
+    duration_minutes: duration,
+    quality,
+    note: String(form.note || '').trim()
+  })
+  uiRef().notify('Sleep saved')
+  uiRef().bump()
+  return saved
+}
+
+export async function logMeditation(minutes, date = todayISO()) {
+  const duration = Math.round(Number(minutes) || 0)
+  if (duration <= 0) throw new Error('Meditation duration must be greater than zero.')
+  const goals = await getWellnessGoals()
+  await wellnessRepo.ensureWellnessLog(date, goals)
+  const log = await wellnessRepo.getWellnessLog(date)
+  await wellnessRepo.updateWellnessLog(date, {
+    meditation_minutes: (Number(log.meditation_minutes) || 0) + duration
+  })
+  if (settingsRef().gamification) {
+    await awardXp(XP_REWARDS.MEDITATION)
+    await evaluateAchievements()
+  }
+  uiRef().notify(`Meditation session saved · ${duration} min`, 'success')
+  uiRef().bump()
+}
+
+export async function logBreathingSession(date = todayISO()) {
+  const goals = await getWellnessGoals()
+  await wellnessRepo.ensureWellnessLog(date, goals)
+  const log = await wellnessRepo.getWellnessLog(date)
+  await wellnessRepo.updateWellnessLog(date, {
+    breathing_sessions: (Number(log.breathing_sessions) || 0) + 1
+  })
+  if (settingsRef().gamification) {
+    await awardXp(XP_REWARDS.BREATHING)
+    await evaluateAchievements()
+  }
+  uiRef().notify('Breathing session complete. Nice and calm.', 'success')
+  uiRef().bump()
+}
+
+export async function getWellnessTrend(days = 7, endDate = todayISO()) {
+  const safeDays = Math.max(1, Math.min(90, Number(days) || 7))
+  const startDate = addDays(endDate, -(safeDays - 1))
+  const [goals, waterLogs, sleepLogs, wellnessLogs] = await Promise.all([
+    getWellnessGoals(),
+    wellnessRepo.getWaterLogsInRange(startDate, endDate),
+    wellnessRepo.getSleepLogsInRange(startDate, endDate),
+    wellnessRepo.getWellnessLogsInRange(startDate, endDate)
+  ])
+
+  const waterByDate = new Map()
+  for (const log of waterLogs) {
+    waterByDate.set(log.log_date, (waterByDate.get(log.log_date) || 0) + 1)
+  }
+  const sleepByDate = new Map(sleepLogs.map(log => [log.log_date, log]))
+  const wellnessByDate = new Map(wellnessLogs.map(log => [log.log_date, log]))
+
+  const dayRows = datesInRange(startDate, endDate).map(date => {
+    const log = wellnessByDate.get(date)
+    const sleep = sleepByDate.get(date)
+    const cups = waterByDate.get(date) || 0
+    const waterGoal = Number(log?.water_goal) || goals.water_goal
+    const sleepGoal = Number(log?.sleep_goal) || goals.sleep_goal
+    const sleepMinutes = Number(sleep?.duration_minutes) || 0
+    return {
+      date,
+      cups,
+      waterGoal,
+      waterMet: cups >= waterGoal,
+      sleepMinutes,
+      sleepGoal,
+      sleepMet: sleepMinutes >= sleepGoal * 60,
+      meditationMinutes: Number(log?.meditation_minutes) || 0,
+      breathingSessions: Number(log?.breathing_sessions) || 0,
+      hasLog: Boolean(log || sleep || cups)
+    }
+  })
+
+  const trackedSleepDays = dayRows.filter(day => day.sleepMinutes > 0)
+  const totals = {
+    cups: dayRows.reduce((total, day) => total + day.cups, 0),
+    waterMetDays: dayRows.filter(day => day.waterMet).length,
+    avgSleepMinutes: trackedSleepDays.length
+      ? Math.round(trackedSleepDays.reduce((total, day) => total + day.sleepMinutes, 0) / trackedSleepDays.length)
+      : 0,
+    sleepMetDays: dayRows.filter(day => day.sleepMet).length,
+    meditationMinutes: dayRows.reduce((total, day) => total + day.meditationMinutes, 0),
+    breathingSessions: dayRows.reduce((total, day) => total + day.breathingSessions, 0)
+  }
+
+  return { days: dayRows, totals, goals, startDate, endDate }
+}

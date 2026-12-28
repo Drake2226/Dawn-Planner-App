@@ -1,0 +1,52 @@
+import { defineStore } from 'pinia'
+
+export const useUiStore = defineStore('ui', {
+  state: () => ({
+    quickAddOpen: false,
+    quickAddType: 'task',
+    toasts: [],
+    toastSeq: 0,
+    tick: 0,
+    dbReady: false,
+    dbError: null,
+    booting: true,
+    bootStep: '',
+    bootProgress: 0,
+    locked: false
+  }),
+
+  actions: {
+    quickAdd(type = 'task') {
+      this.quickAddType = type || 'task'
+      this.quickAddOpen = true
+    },
+
+    closeQuickAdd() {
+      this.quickAddOpen = false
+    },
+
+    bump() {
+      this.tick += 1
+    },
+
+    notify(message, type = 'success', duration = 2600) {
+      if (!message) return
+      const id = ++this.toastSeq
+      this.toasts.push({ id, message: String(message), type })
+      if (this.toasts.length > 4) this.toasts.shift()
+      setTimeout(() => this.dismissToast(id), duration)
+    },
+
+    dismissToast(id) {
+      this.toasts = this.toasts.filter(toast => toast.id !== id)
+    },
+
+    lock() {
+      this.locked = true
+    },
+
+    unlock() {
+      this.locked = false
+    }
+  }
+})
