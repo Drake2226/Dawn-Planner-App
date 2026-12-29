@@ -23,7 +23,7 @@ App lock protects the planner with a 4–6 digit PIN or with Face ID / Touch ID.
 - **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available). The native prompt accepts weak Android biometry, so convenience-class face unlock works.
 - **Web / installed PWA:** Face ID, Touch ID or Android biometrics through the browser's WebAuthn platform authenticator with a local device credential. This works on HTTPS (including GitHub Pages) and localhost. On Android, WebAuthn exposes fingerprint or device screen lock (face unlock only on devices where the browser treats it as strong biometrics); a native build is needed for weak face unlock.
 
-The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting. After loading, the lock screen first shows a choice between biometric unlock (when enabled) and the app passcode; a successful unlock shows a confirmation modal with a Continue button. Biometrics only start from that button, so WebAuthn on iOS always has the user tap it requires.
+The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting. After loading, the lock screen first shows a choice between biometric unlock (when enabled) and the app passcode. A successful unlock opens the dashboard and shows a normal app toast notification. Biometrics only start from the login button, so WebAuthn on iOS always has the user tap it requires.
 
 ### Native project setup
 

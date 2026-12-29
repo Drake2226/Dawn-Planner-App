@@ -100,28 +100,6 @@
         </div>
       </template>
     </div>
-
-    <q-dialog
-      :model-value="step === 'success'"
-      persistent
-      transition-show="scale"
-      transition-hide="scale"
-    >
-      <div class="lock-success-card" role="dialog" aria-modal="true" aria-labelledby="lock-success-title">
-        <div class="lock-success-icon" aria-hidden="true">
-          <Check :size="34" :stroke-width="3" />
-        </div>
-        <p class="eyebrow">Unlocked</p>
-        <h2 id="lock-success-title" class="lock-success-title">
-          Welcome back{{ settings.name ? `, ${settings.name}` : '' }}
-        </h2>
-        <p class="lock-success-text">{{ successMessage }}</p>
-        <button type="button" class="btn btn-primary lock-success-btn" autofocus @click="finishUnlock">
-          <Check :size="19" :stroke-width="2.8" />
-          Continue
-        </button>
-      </div>
-    </q-dialog>
   </div>
 </template>
 
@@ -137,7 +115,6 @@ const settings = useSettingsStore()
 const ui = useUiStore()
 
 const step = ref('method')
-const unlockedWith = ref('')
 const pin = ref('')
 const error = ref('')
 const shake = ref(false)
@@ -170,22 +147,16 @@ const biometricNote = computed(() => {
   if (!biometricAvailable.value) return 'Unavailable'
   return ''
 })
-const successMessage = computed(() => (
-  unlockedWith.value === 'biometric'
-    ? `${biometricLabel.value} confirmed. Your planner is ready.`
-    : 'Passcode accepted. Your planner is ready.'
-))
-
-function showSuccess(method) {
-  unlockedWith.value = method
+function finishUnlock(method) {
+  const greeting = settings.name ? `Welcome back, ${settings.name}` : 'Welcome back'
+  const detail = method === 'biometric'
+    ? `${biometricLabel.value} confirmed.`
+    : 'Passcode accepted.'
   pin.value = ''
   error.value = ''
-  step.value = 'success'
-}
-
-function finishUnlock() {
   step.value = 'method'
   ui.unlock()
+  ui.notify(`${greeting}. ${detail}`, 'success', 3000)
 }
 
 function openPasscode() {
@@ -210,7 +181,7 @@ async function unlockWithBiometric() {
     const result = await verifyBiometric({ credentialId: settings.lock.biometricId })
     if (result.ok) {
       biometricBusy.value = false
-      showSuccess('biometric')
+      finishUnlock('biometric')
       return
     }
     error.value = result.reason === 'cancelled'
@@ -245,7 +216,7 @@ async function verify() {
     const ok = await settings.verifyLockPin(pin.value)
     if (step.value !== 'passcode') return
     if (ok) {
-      showSuccess('passcode')
+      finishUnlock('passcode')
     } else {
       error.value = 'Incorrect passcode. Try again.'
       pin.value = ''
