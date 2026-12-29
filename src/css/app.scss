@@ -171,6 +171,23 @@ body::before {
     radial-gradient(circle at 8% 2%, rgba(255, 201, 181, 0.34), transparent 30%),
     radial-gradient(circle at 96% 4%, rgba(220, 210, 255, 0.34), transparent 30%),
     radial-gradient(circle at 50% 100%, rgba(201, 235, 217, 0.2), transparent 42%);
+  /* Fade the glow out at the top and bottom so the page edge is exactly the
+     app background color used by the Android status and navigation bars.
+     This lets the system bars blend in for an installed web app. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 48px,
+    #000 calc(100% - 56px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 48px,
+    #000 calc(100% - 56px),
+    transparent 100%
+  );
 }
 
 html[data-theme='dark'] body::before,

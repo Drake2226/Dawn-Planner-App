@@ -6,6 +6,8 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
+    <meta name="theme-color" content="#FFF8EF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2A2830" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#FFF8EF" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content="Dawn Planner - a private, offline-first personal life planner." />
@@ -42,8 +44,13 @@
         root.setAttribute('data-theme', dark ? 'dark' : 'light')
         root.style.backgroundColor = color
         try {
-          var meta = document.querySelector('meta[name="theme-color"]')
-          if (meta) meta.setAttribute('content', color)
+          // Set every theme-color tag to the active app theme so the Android
+          // status bar matches the app even when the phone uses the other mode.
+          var metas = document.querySelectorAll('meta[name="theme-color"]')
+          for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', color)
+          var scheme = document.querySelector('meta[name="color-scheme"]')
+          if (scheme) scheme.setAttribute('content', dark ? 'dark' : 'only light')
+          if (root.style) root.style.colorScheme = dark ? 'dark' : 'only light'
           var manifest = document.querySelector('link[rel="manifest"]')
           if (manifest && dark) {
             var href = manifest.getAttribute('href') || ''

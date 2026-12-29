@@ -28,9 +28,15 @@ function applyDocumentTheme(resolved) {
   const root = document.documentElement
   root.setAttribute('data-theme', resolved)
   const color = themeColor(resolved)
+  const scheme = resolved === 'dark' ? 'dark' : 'only light'
   root.style.backgroundColor = color
-  const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', color)
+  root.style.colorScheme = scheme
+  // Update every theme-color tag: Android Chrome uses the first matching one
+  // for the status bar, so they must all show the active app background color.
+  const metas = document.querySelectorAll('meta[name="theme-color"]')
+  metas.forEach(meta => meta.setAttribute('content', color))
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]')
+  if (schemeMeta) schemeMeta.setAttribute('content', scheme)
 }
 
 function bindSystemThemeListener(store) {
