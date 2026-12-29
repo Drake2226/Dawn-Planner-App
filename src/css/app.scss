@@ -133,7 +133,10 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background: var(--bg);
+}
+
+html {
+  background-color: var(--bg);
 }
 
 /* Instant theme switch: skip colour/shadow transitions for one painted frame.
@@ -150,17 +153,28 @@ body {
   color: var(--text);
   font-size: 0.9375rem;
   line-height: 1.45;
-  background-color: var(--bg);
+  background-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* Fixed glow layer. It is painted once and stays behind the content, so
+   scrolling does not repaint a full-screen background on every frame.
+   (A fixed background on body caused lag, mostly in light mode.) */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform: translateZ(0);
   background-image:
     radial-gradient(circle at 8% 2%, rgba(255, 201, 181, 0.34), transparent 30%),
     radial-gradient(circle at 96% 4%, rgba(220, 210, 255, 0.34), transparent 30%),
     radial-gradient(circle at 50% 100%, rgba(201, 235, 217, 0.2), transparent 42%);
-  background-attachment: fixed;
-  overscroll-behavior-y: none;
 }
 
-html[data-theme='dark'] body,
-body.body--dark {
+html[data-theme='dark'] body::before,
+body.body--dark::before {
   background-image:
     radial-gradient(circle at 8% 2%, rgba(169, 120, 98, 0.18), transparent 34%),
     radial-gradient(circle at 96% 4%, rgba(116, 100, 166, 0.22), transparent 34%),
