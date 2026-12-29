@@ -186,7 +186,7 @@
               <button type="button" class="btn btn-soft btn-sm" @click="logFlowToday">
                 <Droplet :size="14" /> Log today
               </button>
-              <button type="button" class="btn btn-ghost btn-sm" @click="openCycleSettings">
+              <button type="button" class="btn btn-soft btn-sm" @click="openCycleSettings">
                 <Settings2 :size="14" /> Settings
               </button>
             </div>
