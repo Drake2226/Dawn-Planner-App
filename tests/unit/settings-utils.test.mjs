@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { TEXT_SIZE_OPTIONS, TEXT_SIZE_VALUES, normalizeTextSize } from '../../src/utils/constants.js'
 import {
   biometricLabel,
+  isAppleTouchDevice,
   isBiometricCancel,
   nativeBiometricEnrollError,
   nativeBiometricKind,
@@ -55,6 +56,15 @@ test('webBiometricLabel recognises iPhone and iPad', () => {
   assert.equal(webBiometricLabel('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)'), 'Face ID / Touch ID')
   assert.equal(webBiometricLabel('Mozilla/5.0 (Linux; Android 15; Pixel 9)'), 'Biometrics')
   assert.equal(webBiometricLabel(''), 'Biometrics')
+})
+
+test('isAppleTouchDevice detects iPhone, iPad and iPod user agents', () => {
+  assert.equal(isAppleTouchDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), true)
+  assert.equal(isAppleTouchDevice('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)'), true)
+  assert.equal(isAppleTouchDevice('Mozilla/5.0 (iPod touch; CPU iPhone OS 15_0 like Mac OS X)'), true)
+  assert.equal(isAppleTouchDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), false)
+  assert.equal(isAppleTouchDevice('Mozilla/5.0 (Linux; Android 15; Pixel 9)'), false)
+  assert.equal(isAppleTouchDevice(''), false)
 })
 
 test('isBiometricCancel classifies user cancellations', () => {

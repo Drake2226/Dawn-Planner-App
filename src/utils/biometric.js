@@ -43,8 +43,12 @@ export function biometricLabel(kind, platform = '') {
   }
 }
 
+export function isAppleTouchDevice(userAgent = '') {
+  return /iPhone|iPad|iPod/i.test(String(userAgent))
+}
+
 export function webBiometricLabel(userAgent = '') {
-  if (/iPhone|iPad|iPod/i.test(String(userAgent))) return 'Face ID / Touch ID'
+  if (isAppleTouchDevice(userAgent)) return 'Face ID / Touch ID'
   return 'Biometrics'
 }
 

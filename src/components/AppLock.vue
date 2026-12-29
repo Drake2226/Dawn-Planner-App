@@ -21,7 +21,7 @@
         <p class="eyebrow" style="margin-top: 18px">Dawn Planner is locked</p>
         <h1 class="boot-title" style="margin-top: 4px">Welcome back{{ settings.name ? `, ${settings.name}` : '' }}</h1>
         <p class="tiny" style="margin-top: 6px">
-          {{ settings.lock.biometric ? 'Choose how to open your private planner.' : 'Use your app passcode to open your private planner.' }}
+          {{ methodNote }}
         </p>
 
         <div class="lock-methods" role="group" aria-label="Unlock method">
@@ -41,6 +41,7 @@
           </button>
 
           <button
+            v-if="hasPin"
             type="button"
             class="lock-method-option"
             :disabled="biometricBusy"
@@ -148,6 +149,7 @@ const biometricKind = ref('biometric')
 const biometricBusy = ref(false)
 let disposed = false
 
+const hasPin = computed(() => Boolean(settings.lock.pinHash))
 const pinLength = computed(() => Math.max(4, Number(settings.lock.pinLength) || 6))
 const biometricLoginLabel = computed(() => `${biometricLabel.value} Login`)
 const biometricIcon = computed(() => (
@@ -156,6 +158,11 @@ const biometricIcon = computed(() => (
 const biometricDisabled = computed(() => (
   !settings.lock.biometric || biometricBusy.value || biometricChecking.value || !biometricAvailable.value
 ))
+const methodNote = computed(() => {
+  if (!settings.lock.biometric) return 'Use your app passcode to open your private planner.'
+  if (!hasPin.value) return `Use ${biometricLabel.value} to open your private planner.`
+  return 'Choose how to open your private planner.'
+})
 const biometricNote = computed(() => {
   if (!settings.lock.biometric) return 'Not set up'
   if (biometricChecking.value) return 'Checking…'
@@ -182,7 +189,7 @@ function finishUnlock() {
 }
 
 function openPasscode() {
-  if (biometricBusy.value) return
+  if (biometricBusy.value || !hasPin.value) return
   error.value = ''
   pin.value = ''
   step.value = 'passcode'
@@ -281,8 +288,12 @@ onMounted(async () => {
     biometricAvailable.value = Boolean(info?.available)
     biometricLabel.value = info?.label || 'Biometrics'
     biometricKind.value = info?.kind || 'biometric'
+    if (!biometricAvailable.value && !settings.lock.pinHash) {
+      error.value = info?.message || `${biometricLabel.value} is not available now.`
+    }
   } catch {
     biometricAvailable.value = false
+    if (!settings.lock.pinHash) error.value = 'Biometric unlock is not available now.'
   } finally {
     biometricChecking.value = false
   }

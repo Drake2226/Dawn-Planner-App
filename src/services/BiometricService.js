@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { base64ToBytes, bytesToBase64 } from 'src/utils/security'
 import {
   biometricLabel,
+  isAppleTouchDevice,
   isBiometricCancel,
   nativeBiometricEnrollError,
   nativeBiometricKind,
@@ -67,9 +68,28 @@ function webAvailable() {
   )
 }
 
+function webUserAgent() {
+  return typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+}
+
 function webLabel() {
-  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
-  return webBiometricLabel(userAgent)
+  return webBiometricLabel(webUserAgent())
+}
+
+// On iPhone and iPad, check that the device platform authenticator is usable
+// (Face ID / Touch ID with a passcode) before offering Face ID lock. Other
+// platforms keep the plain WebAuthn check, which works better on Android.
+async function applePlatformAuthenticatorReady() {
+  if (!isAppleTouchDevice(webUserAgent())) return true
+  const check = typeof window !== 'undefined' && window.PublicKeyCredential
+    ? window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
+    : null
+  if (typeof check !== 'function') return true
+  try {
+    return Boolean(await check.call(window.PublicKeyCredential))
+  } catch {
+    return true
+  }
 }
 
 export async function getBiometricAvailability() {
@@ -126,6 +146,16 @@ export async function getBiometricAvailability() {
       kind: 'web',
       reason: 'unavailable',
       message: 'Biometric unlock needs a secure HTTPS connection and a browser with WebAuthn support.'
+    }
+  }
+  if (!(await applePlatformAuthenticatorReady())) {
+    return {
+      available: false,
+      supported: true,
+      label,
+      kind: 'web',
+      reason: 'notEnrolled',
+      message: 'Set up Face ID and a passcode on this iPhone, then try again.'
     }
   }
   return { available: true, supported: true, label, kind: 'web', reason: '', message: '' }

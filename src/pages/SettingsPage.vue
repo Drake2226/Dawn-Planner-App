@@ -152,7 +152,7 @@
           <div class="switch-copy">
             <span class="switch-title">App lock</span>
             <span class="tiny">
-              {{ settings.lock.enabled ? `A ${settings.lock.pinLength}-digit PIN protects your planner.` : 'Require a PIN when Dawn Planner opens.' }}
+              {{ lockSummary }}
             </span>
           </div>
           <button
@@ -198,8 +198,8 @@
               @click="toggleLockOnResume"
             ></button>
           </div>
-          <button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top: 10px" @click="openLockSheet('change')">
-            <KeyRound :size="16" /> Change PIN
+          <button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top: 10px" @click="openLockSheet(settings.lock.pinHash ? 'change' : 'set')">
+            <KeyRound :size="16" /> {{ settings.lock.pinHash ? 'Change PIN' : 'Set PIN' }}
           </button>
         </template>
 
@@ -291,10 +291,15 @@
     <!-- App lock sheet -->
     <ClaySheet v-model="lockSheet.open" :title="lockTitle" :subtitle="lockSubtitle">
       <form id="lock-form" novalidate @submit.prevent="submitLock">
-        <label v-if="lockSheet.mode !== 'set'" class="field">
+        <label v-if="lockSheet.mode !== 'set' && settings.lock.pinHash" class="field">
           <span class="field-label">Current PIN</span>
           <input v-model="lockSheet.currentPin" class="field-input" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" />
         </label>
+
+        <p v-if="lockSheet.mode === 'disable' && !settings.lock.pinHash" class="form-note">
+          <Lock :size="16" style="flex-shrink: 0; margin-top: 1px" />
+          <span>Confirm with {{ biometric.label }} to turn off app lock.</span>
+        </p>
 
         <template v-if="lockSheet.mode !== 'disable'">
           <label class="field">
@@ -465,7 +470,7 @@ import {
   createBackup, restoreBackup, isEncryptedBackup, clearAllUserData, countAllRecords,
   MODULE_EXPORTS, exportModuleData
 } from 'src/services/BackupService'
-import { enrollBiometric, getBiometricAvailability } from 'src/services/BiometricService'
+import { enrollBiometric, getBiometricAvailability, verifyBiometric } from 'src/services/BiometricService'
 
 const APP_VERSION = '1.0.0'
 
@@ -535,18 +540,36 @@ const biometric = reactive({
 })
 
 const biometricDisabled = computed(() => (
-  biometric.busy || !settings.lock.enabled || !biometric.available
+  biometric.busy || !biometric.available
 ))
 
+const hasPin = computed(() => Boolean(settings.lock.pinHash))
+
+const biometricOnly = computed(() => (
+  settings.lock.enabled && settings.lock.biometric && !hasPin.value
+))
+
+const lockSummary = computed(() => {
+  if (!settings.lock.enabled) return 'Require a PIN or Face ID when Dawn Planner opens.'
+  if (hasPin.value) return `A ${settings.lock.pinLength}-digit PIN protects your planner.`
+  return `${biometric.label} protects your planner.`
+})
+
 const biometricNote = computed(() => {
-  if (!settings.lock.enabled) return 'Turn on App lock and set a passcode first.'
+  const label = biometric.label || 'Biometrics'
   if (!biometric.available) {
     return biometric.message || 'Biometric unlock is not available on this device.'
+  }
+  if (biometricOnly.value) {
+    return `${label} unlocks Dawn Planner. No app PIN is set.`
+  }
+  if (!settings.lock.enabled) {
+    return `Turn on to lock Dawn Planner with ${label} only.`
   }
   if (biometric.kind === 'web') {
     return `Use this device's screen lock (face, fingerprint or PIN). Your planner PIN always works as a backup.`
   }
-  return `Skip typing your PIN when ${biometric.label} is available. Your PIN always works as a backup.`
+  return `Skip typing your PIN when ${label} is available. Your PIN always works as a backup.`
 })
 
 const profileInitial = computed(() => {
@@ -559,13 +582,19 @@ const restoreEncrypted = computed(() => Boolean(restoreFile.value && isEncrypted
 const lockTitle = computed(() => {
   if (lockSheet.mode === 'disable') return 'Turn off app lock'
   if (lockSheet.mode === 'change') return 'Change your PIN'
-  return 'Set an app lock'
+  return settings.lock.enabled ? 'Set a PIN' : 'Set an app lock'
 })
 
 const lockSubtitle = computed(() => {
-  if (lockSheet.mode === 'disable') return 'Enter your current PIN to remove the lock.'
+  if (lockSheet.mode === 'disable') {
+    return hasPin.value
+      ? 'Enter your current PIN to remove the lock.'
+      : `Confirm with ${biometric.label} to remove the lock.`
+  }
   if (lockSheet.mode === 'change') return 'Confirm your current PIN, then choose a new one.'
-  return 'Choose a PIN that protects your private planner.'
+  return settings.lock.enabled
+    ? `Choose a PIN as a backup for ${biometric.label}.`
+    : 'Choose a PIN that protects your private planner.'
 })
 
 async function updateSetting(key, value) {
@@ -604,16 +633,21 @@ async function refreshBiometricAvailability() {
 }
 
 async function toggleBiometric() {
-  if (biometric.busy || !settings.lock.enabled) return
+  if (biometric.busy || !biometric.available) return
   const label = biometric.label || 'Biometrics'
   biometric.busy = true
   try {
     if (settings.lock.biometric) {
-      await settings.update({ lock: { biometric: false, biometricId: '' } })
-      ui.notify(`${label} unlock turned off`, 'info')
+      if (!hasPin.value) {
+        await settings.update({ lock: { enabled: false, biometric: false, biometricId: '' } })
+        ui.notify(`${label} unlock and app lock turned off`, 'info')
+      } else {
+        await settings.update({ lock: { biometric: false, biometricId: '' } })
+        ui.notify(`${label} unlock turned off`, 'info')
+      }
     } else {
       const credentialId = await enrollBiometric()
-      await settings.update({ lock: { biometric: true, biometricId: credentialId || '' } })
+      await settings.update({ lock: { enabled: true, biometric: true, biometricId: credentialId || '' } })
       ui.notify(`${label} unlock is on`, 'success')
     }
   } catch (err) {
@@ -665,7 +699,13 @@ async function submitLock() {
   lockSheet.busy = true
   try {
     if (lockSheet.mode === 'disable') {
-      await settings.disableLock(lockSheet.currentPin)
+      if (hasPin.value) {
+        await settings.disableLock(lockSheet.currentPin)
+      } else {
+        const result = await verifyBiometric({ credentialId: settings.lock.biometricId })
+        if (!result.ok) throw new Error(result.message || 'Biometric check failed.')
+        await settings.update({ lock: { enabled: false, pinHash: '', salt: '', pinLength: 0, biometric: false, biometricId: '' } })
+      }
       lockSheet.open = false
       await refreshBiometricAvailability()
       ui.notify('App lock turned off', 'info')

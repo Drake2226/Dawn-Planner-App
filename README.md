@@ -15,7 +15,9 @@ The web build is deployed to GitHub Pages under `/Dawn-Planner-App/` by `.github
 
 ## App lock and biometric unlock
 
-App lock protects the planner with a 4–6 digit PIN. When a PIN is set and the device supports it, Settings → Privacy & app lock can also turn on biometric unlock:
+App lock protects the planner with a 4–6 digit PIN or with Face ID / Touch ID. On iPhone (native app and web / PWA), when Face ID is set up on the device, Settings → Privacy & app lock can turn on Face ID lock without an app PIN first. On the web the app checks the iPhone platform authenticator before offering Face ID; on the native app it checks Face ID enrollment. Settings → Privacy & app lock can also add a PIN as a backup at any time:
+
+- **iPhone (Face ID only):** turning on "Unlock with Face ID / Touch ID" turns on app lock right away. The lock screen then shows Face ID login only, and turning off app lock asks for Face ID. The same Face ID-first setup works on iPhone with Touch ID too.
 
 - **iOS builds:** Face ID or Touch ID.
 - **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available). The native prompt accepts weak Android biometry, so convenience-class face unlock works.
