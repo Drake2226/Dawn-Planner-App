@@ -6,8 +6,7 @@ import { normalizeTextSize } from 'src/utils/constants'
 import {
   normalizeThemeMode,
   resolveTheme,
-  themeColor,
-  themedManifestHref
+  themeColor
 } from 'src/utils/theme'
 
 export const SETTINGS_KEY = 'dawn.settings.v1'
@@ -32,12 +31,6 @@ function applyDocumentTheme(resolved) {
   root.style.backgroundColor = color
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute('content', color)
-  const manifest = document.querySelector('link[rel="manifest"]')
-  if (manifest) {
-    const current = manifest.getAttribute('href') || ''
-    const next = themedManifestHref(current, resolved)
-    if (next !== current) manifest.setAttribute('href', next)
-  }
 }
 
 function bindSystemThemeListener(store) {
@@ -165,9 +158,11 @@ export const useSettingsStore = defineStore('settings', {
         if (key === 'notifications' || key === 'lock' || key === 'loaded') continue
         this[key] = value
       }
-      await this.persist()
+      // Apply visual settings before waiting on the Preferences bridge so the
+      // UI responds immediately; saving happens in the background of this await.
       if ('theme' in patch) this.applyTheme()
       if ('textSize' in patch) this.applyTextSize()
+      await this.persist()
     },
 
     applyTheme() {
@@ -186,9 +181,9 @@ export const useSettingsStore = defineStore('settings', {
       root.classList.add('theme-switching')
       Dark.set(theme)
       bindSystemThemeListener(this)
-      // Keep <html>, the browser theme-color and the active manifest in sync so
-      // the root canvas, status bar and Android navigation/gesture strip follow
-      // the selected theme as well.
+      // Keep <html> and theme-color in sync so the root canvas and status bar
+      // repaint together. The manifest is only swapped by the pre-paint script
+      // on the next launch; rewriting it here can trigger an unnecessary fetch.
       applyDocumentTheme(resolved)
       const release = () => {
         if (token === themeSwitchToken) root.classList.remove('theme-switching')

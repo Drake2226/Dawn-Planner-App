@@ -101,7 +101,7 @@ export async function getBiometricAvailability() {
 
 // Confirms the user's identity and returns the credential id to store for web
 // verification (empty string on native, which uses the OS prompt directly).
-export async function enrollBiometric() {
+async function runEnrollBiometric() {
   if (isNative()) {
     try {
       const { BiometricAuth, AndroidBiometryStrength } = await nativeBiometric()
@@ -166,7 +166,7 @@ export async function enrollBiometric() {
 // Resolves to { ok: true } or { ok: false, reason, message }. Cancellations are
 // reported as reason 'cancelled' so the lock screen can keep auto-prompts quiet
 // while still explaining a manual cancellation.
-export async function verifyBiometric({ credentialId = '' } = {}) {
+async function runVerifyBiometric({ credentialId = '' } = {}) {
   if (isNative()) {
     try {
       const { BiometricAuth, AndroidBiometryStrength } = await nativeBiometric()
@@ -224,4 +224,28 @@ export async function verifyBiometric({ credentialId = '' } = {}) {
     if (mapped.reason !== 'cancelled') console.warn('Web biometric unlock failed:', error)
     return { ok: false, ...mapped }
   }
+}
+
+// Only one system prompt can be owned by the app at a time. Deduplicating here
+// (rather than only inside AppLock) prevents a remounted lock screen from
+// launching a second Face ID / biometric prompt while the first is still open.
+let pendingVerify = null
+let pendingEnroll = null
+
+export function enrollBiometric() {
+  if (!pendingEnroll) {
+    pendingEnroll = runEnrollBiometric().finally(() => {
+      pendingEnroll = null
+    })
+  }
+  return pendingEnroll
+}
+
+export function verifyBiometric(options = {}) {
+  if (!pendingVerify) {
+    pendingVerify = runVerifyBiometric(options).finally(() => {
+      pendingVerify = null
+    })
+  }
+  return pendingVerify
 }

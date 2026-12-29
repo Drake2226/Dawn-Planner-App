@@ -33,15 +33,13 @@
   --input-bg: #f8f0e6;
   --border-soft: rgba(169, 120, 98, 0.13);
   --backdrop: rgba(69, 67, 74, 0.4);
+  /* Two outer layers keep the clay look without repainting four blurs per card. */
   --clay-shadow:
-    7px 7px 16px rgba(169, 120, 98, 0.17),
-    -6px -6px 14px rgba(255, 255, 255, 0.94),
-    inset 2px 2px 3px rgba(255, 255, 255, 0.78),
-    inset -2px -2px 4px rgba(169, 120, 98, 0.06);
+    7px 7px 16px rgba(169, 120, 98, 0.18),
+    -6px -6px 14px rgba(255, 255, 255, 0.94);
   --clay-shadow-sm:
-    4px 4px 10px rgba(169, 120, 98, 0.15),
-    -4px -4px 9px rgba(255, 255, 255, 0.92),
-    inset 1px 1px 2px rgba(255, 255, 255, 0.72);
+    4px 4px 10px rgba(169, 120, 98, 0.16),
+    -4px -4px 9px rgba(255, 255, 255, 0.92);
   --clay-inset:
     inset 4px 4px 9px rgba(169, 120, 98, 0.14),
     inset -4px -4px 9px rgba(255, 255, 255, 0.92);
@@ -86,14 +84,11 @@ body.body--dark {
   --border-soft: rgba(255, 255, 255, 0.07);
   --backdrop: rgba(8, 7, 10, 0.62);
   --clay-shadow:
-    8px 8px 18px rgba(0, 0, 0, 0.34),
-    -5px -5px 12px rgba(255, 255, 255, 0.045),
-    inset 2px 2px 3px rgba(255, 255, 255, 0.07),
-    inset -2px -2px 4px rgba(0, 0, 0, 0.2);
+    8px 8px 18px rgba(0, 0, 0, 0.36),
+    -5px -5px 12px rgba(255, 255, 255, 0.05);
   --clay-shadow-sm:
-    4px 4px 10px rgba(0, 0, 0, 0.3),
-    -3px -3px 8px rgba(255, 255, 255, 0.04),
-    inset 1px 1px 2px rgba(255, 255, 255, 0.07);
+    4px 4px 10px rgba(0, 0, 0, 0.32),
+    -3px -3px 8px rgba(255, 255, 255, 0.045);
   --clay-inset:
     inset 4px 4px 9px rgba(0, 0, 0, 0.36),
     inset -3px -3px 8px rgba(255, 255, 255, 0.05);
@@ -141,12 +136,13 @@ body {
   background: var(--bg);
 }
 
-/* Instant theme switch: freeze transitions for one painted frame. */
+/* Instant theme switch: skip colour/shadow transitions for one painted frame.
+   Animations are left alone so spinners and page movement do not get killed
+   and restarted (which caused an extra repaint on Android). */
 html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
   transition: none !important;
-  animation: none !important;
 }
 
 body {

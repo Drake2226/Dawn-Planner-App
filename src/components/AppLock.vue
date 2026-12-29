@@ -62,6 +62,8 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { Capacitor } from '@capacitor/core'
+import { App } from '@capacitor/app'
 import { Delete, Check, ScanFace } from 'lucide-vue-next'
 import BrandMark from 'src/components/BrandMark.vue'
 import { useSettingsStore } from 'src/stores/settings'
@@ -79,6 +81,57 @@ const biometricAvailable = ref(false)
 const biometricLabel = ref('Biometrics')
 const biometricBusy = ref(false)
 let autoPrompted = false
+let disposed = false
+let autoTimer = null
+const activeListeners = []
+
+function removeActiveListener(handle) {
+  const index = activeListeners.indexOf(handle)
+  if (index !== -1) activeListeners.splice(index, 1)
+  try {
+    handle.remove()
+  } catch {
+    // Listener already removed.
+  }
+}
+
+function waitForNativeActive() {
+  if (!Capacitor.isNativePlatform()) return Promise.resolve(true)
+  return new Promise(resolve => {
+    let settled = false
+    let handle = null
+    const finish = active => {
+      if (settled) return
+      settled = true
+      if (handle) removeActiveListener(handle)
+      resolve(active)
+    }
+    const check = async () => {
+      try {
+        const state = await App.getState()
+        if (state?.isActive) finish(true)
+      } catch {
+        finish(true)
+      }
+    }
+    App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) finish(true)
+    }).then(listener => {
+      handle = listener
+      activeListeners.push(listener)
+      if (settled) removeActiveListener(listener)
+      else if (disposed) finish(false)
+      else check()
+    }).catch(() => finish(true))
+    check()
+  })
+}
+
+function wait(ms) {
+  return new Promise(resolve => {
+    autoTimer = setTimeout(resolve, ms)
+  })
+}
 
 const pinLength = computed(() => Math.max(4, Number(settings.lock.pinLength) || 6))
 
@@ -165,19 +218,38 @@ onMounted(async () => {
   if (!settings.lock.biometric) return
   try {
     const info = await getBiometricAvailability()
-    if (!info.available) return
+    if (!info.available || disposed) return
     biometricAvailable.value = true
     biometricLabel.value = info.label || 'Biometrics'
-    if (!autoPrompted) {
-      autoPrompted = true
-      // Ask once on open; cancelling quietly leaves the PIN keypad ready.
-      await unlockWithBiometric({ auto: true })
+    // WebAuthn on iOS requires a user tap, so the browser/PWA only prompts
+    // from the button. Native Face ID may ask once, after the app is actually
+    // active and the foreground transition has settled.
+    if (!Capacitor.isNativePlatform() || autoPrompted) return
+    autoPrompted = true
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const active = await waitForNativeActive()
+      if (!active || disposed) return
+      await wait(320)
+      if (disposed) return
+      try {
+        const state = await App.getState()
+        if (state?.isActive) {
+          await unlockWithBiometric({ auto: true })
+          return
+        }
+      } catch {
+        await unlockWithBiometric({ auto: true })
+        return
+      }
     }
   } catch {
     // PIN entry always stays available.
   }
 })
 onBeforeUnmount(() => {
+  disposed = true
+  if (autoTimer) clearTimeout(autoTimer)
+  for (const handle of [...activeListeners]) removeActiveListener(handle)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>

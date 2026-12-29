@@ -109,7 +109,8 @@ async function retry() {
   }
 }
 
-let nativeListener = null
+let nativeListeners = []
+let layoutUnmounted = false
 let wasHidden = false
 
 function lockIfNeeded() {
@@ -132,33 +133,46 @@ onMounted(async () => {
   bootHoldTimer = setTimeout(() => {
     bootMinDone.value = true
   }, BOOT_MIN_MS)
-  document.addEventListener('visibilitychange', onVisibilityChange)
-  if (Capacitor.isNativePlatform()) {
-    try {
-      nativeListener = await App.addListener('appStateChange', ({ isActive }) => {
-        if (!isActive) {
-          wasHidden = true
-          lockIfNeeded()
-        } else if (wasHidden) {
-          wasHidden = false
-          if (!ui.locked) ui.bump()
-        }
+  if (!Capacitor.isNativePlatform()) {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return
+  }
+  try {
+    // Use real background/foreground events. `appStateChange` also fires for
+    // short system interruptions such as the Face ID sheet, which must not be
+    // treated as leaving the app (it refocused the page after unlocking).
+    const listeners = await Promise.all([
+      App.addListener('pause', () => {
+        wasHidden = true
+        lockIfNeeded()
+      }),
+      App.addListener('resume', () => {
+        if (!wasHidden) return
+        wasHidden = false
+        if (!ui.locked) ui.bump()
       })
-    } catch {
-      // App state events are optional; the app still works without them.
+    ])
+    if (layoutUnmounted) {
+      for (const listener of listeners) listener.remove()
+      return
     }
+    nativeListeners = listeners
+  } catch {
+    // App state events are optional; the app still works without them.
   }
 })
 
 onBeforeUnmount(() => {
+  layoutUnmounted = true
   clearTimeout(bootHoldTimer)
   document.removeEventListener('visibilitychange', onVisibilityChange)
-  if (nativeListener) {
+  for (const listener of nativeListeners) {
     try {
-      nativeListener.remove()
+      listener.remove()
     } catch {
       // Listener already removed.
     }
   }
+  nativeListeners = []
 })
 </script>

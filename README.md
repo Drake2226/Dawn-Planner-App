@@ -21,7 +21,7 @@ App lock protects the planner with a 4–6 digit PIN. When a PIN is set and the 
 - **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available). The native prompt accepts weak Android biometry, so convenience-class face unlock works.
 - **Web / installed PWA:** Face ID, Touch ID or Android biometrics through the browser's WebAuthn platform authenticator with a local device credential. This works on HTTPS (including GitHub Pages) and localhost. On Android, WebAuthn exposes fingerprint or device screen lock (face unlock only on devices where the browser treats it as strong biometrics); a native build is needed for weak face unlock.
 
-The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting.
+The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting. Native builds ask for biometrics once when the lock screen opens after the app is active; browsers and installed PWAs only start WebAuthn from the unlock button because iOS requires a user tap.
 
 ### Native project setup
 
@@ -46,6 +46,6 @@ Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.0.
 
 ## Appearance
 
-- **Theme:** System, Light or Dark. Switching themes temporarily freezes CSS transitions so low-end phones repaint instantly instead of animating every card and shadow. The root canvas, `theme-color`, and a matching light/dark web manifest (`site.webmanifest` / `site-dark.webmanifest`) are updated before first paint so the Android status bar and navigation/gesture strip follow the active theme. After a theme-color change, an installed Android PWA may need to be reopened, updated, or reinstalled before the system bar picks up the new color.
+- **Theme:** System, Light or Dark. The theme is applied before settings are persisted, and CSS transitions are skipped for one painted frame so low-end phones repaint instead of animating every card and shadow. The root canvas, `theme-color`, and a matching light/dark web manifest (`site.webmanifest` / `site-dark.webmanifest`) are updated before first paint on launch so the Android status bar and navigation/gesture strip follow the saved theme. After a theme-color change, an installed Android PWA may need to be reopened, updated, or reinstalled before the system bar picks up the new color.
 - **Text size:** Small, Default, Large or Extra large, stored locally with your settings and applied before first paint.
 - **Layout:** pages use the full screen width with responsive padding, full-width navigation and sheets, and a two-column home/progress layout on wide screens.
