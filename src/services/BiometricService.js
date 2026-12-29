@@ -1,0 +1,219 @@
+import { Capacitor } from '@capacitor/core'
+import { base64ToBytes, bytesToBase64 } from 'src/utils/security'
+import {
+  biometricLabel,
+  isBiometricCancel,
+  nativeBiometricKind,
+  webBiometricLabel
+} from 'src/utils/biometric'
+
+// Biometric unlock has two backends:
+//  - Native Android/iOS builds: @aparajita/capacitor-biometric-auth, loaded
+//    lazily so web bundles never touch the native plugin.
+//  - Web / installed PWA: WebAuthn platform authenticator (Face ID, Touch ID,
+//    Android fingerprint or face) with the credential id stored locally.
+// Neither backend replaces the PIN: it always stays available as a fallback.
+
+const RP_NAME = 'Dawn Planner'
+const USER_NAME = 'dawn-planner-local'
+const USER_DISPLAY_NAME = 'Dawn Planner'
+
+let nativeModulePromise = null
+
+function isNative() {
+  return Capacitor.isNativePlatform()
+}
+
+async function nativeBiometric() {
+  if (!nativeModulePromise) {
+    nativeModulePromise = import('@aparajita/capacitor-biometric-auth').catch(error => {
+      nativeModulePromise = null
+      throw error
+    })
+  }
+  return nativeModulePromise
+}
+
+function randomBytes(length) {
+  const bytes = new Uint8Array(length)
+  crypto.getRandomValues(bytes)
+  return bytes
+}
+
+function toBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromBase64Url(value) {
+  const base = String(value || '').replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base + '='.repeat((4 - (base.length % 4)) % 4)
+  return base64ToBytes(padded)
+}
+
+function webAvailable() {
+  return Boolean(
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    typeof window.PublicKeyCredential === 'function' &&
+    navigator.credentials &&
+    typeof navigator.credentials.get === 'function' &&
+    typeof navigator.credentials.create === 'function'
+  )
+}
+
+function webLabel() {
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+  return webBiometricLabel(userAgent)
+}
+
+export async function getBiometricAvailability() {
+  if (typeof window === 'undefined') {
+    return { available: false, label: 'Biometrics', kind: 'biometric' }
+  }
+  if (isNative()) {
+    try {
+      const { BiometricAuth } = await nativeBiometric()
+      const result = await BiometricAuth.checkBiometry()
+      const platform = Capacitor.getPlatform()
+      const kind = nativeBiometricKind(result?.biometryType, result?.biometryTypes)
+      return {
+        available: Boolean(result?.isAvailable),
+        kind,
+        label: biometricLabel(kind, platform)
+      }
+    } catch {
+      return { available: false, label: 'Biometrics', kind: 'biometric' }
+    }
+  }
+  const label = webLabel()
+  try {
+    if (!webAvailable()) return { available: false, label, kind: 'web' }
+    const check = window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
+    const available = typeof check === 'function'
+      ? Boolean(await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())
+      : false
+    return { available, label, kind: 'web' }
+  } catch {
+    return { available: false, label, kind: 'web' }
+  }
+}
+
+// Confirms the user's identity and returns the credential id to store for web
+// verification (empty string on native, which uses the OS prompt directly).
+export async function enrollBiometric() {
+  if (isNative()) {
+    const { BiometricAuth } = await nativeBiometric()
+    try {
+      await BiometricAuth.authenticate({
+        reason: 'Confirm your identity to turn on biometric unlock',
+        cancelTitle: 'Cancel',
+        androidTitle: 'Turn on biometric unlock',
+        androidSubtitle: 'Confirm your fingerprint or face',
+        allowDeviceCredential: false,
+        androidConfirmationRequired: false
+      })
+      return ''
+    } catch (error) {
+      const code = error?.code || error?.name
+      if (isBiometricCancel(code)) throw new Error('Biometric setup was cancelled.')
+      throw new Error('Could not verify your biometrics on this device.')
+    }
+  }
+  if (!webAvailable()) {
+    throw new Error('Biometric unlock is not supported in this browser.')
+  }
+  try {
+    const credential = await navigator.credentials.create({
+      publicKey: {
+        challenge: randomBytes(32),
+        rp: { name: RP_NAME },
+        user: {
+          id: randomBytes(16),
+          name: USER_NAME,
+          displayName: USER_DISPLAY_NAME
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 }
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          residentKey: 'preferred',
+          userVerification: 'required'
+        },
+        timeout: 60000,
+        attestation: 'none'
+      }
+    })
+    if (!credential || !credential.rawId) {
+      throw new Error('No biometric credential was created.')
+    }
+    return toBase64Url(new Uint8Array(credential.rawId))
+  } catch (error) {
+    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+      throw new Error('Biometric setup was cancelled.')
+    }
+    if (error?.name === 'InvalidStateError') {
+      throw new Error('This device already has a biometric credential. Try again.')
+    }
+    throw new Error('Could not set up biometric unlock on this device.')
+  }
+}
+
+// Resolves to { ok: true } or { ok: false, reason, message }. Cancellations are
+// reported as reason 'cancelled' so the lock screen can fall back silently.
+export async function verifyBiometric({ credentialId = '' } = {}) {
+  if (isNative()) {
+    try {
+      const { BiometricAuth } = await nativeBiometric()
+      await BiometricAuth.authenticate({
+        reason: 'Unlock Dawn Planner',
+        cancelTitle: 'Use PIN',
+        androidTitle: 'Unlock Dawn Planner',
+        androidSubtitle: 'Confirm your fingerprint or face',
+        allowDeviceCredential: false,
+        androidConfirmationRequired: false
+      })
+      return { ok: true }
+    } catch (error) {
+      const code = error?.code || error?.name
+      if (isBiometricCancel(code)) return { ok: false, reason: 'cancelled' }
+      if (code === 'biometryLockout') {
+        return { ok: false, reason: 'failed', message: 'Biometrics are locked. Use your PIN for now.' }
+      }
+      if (code === 'biometryNotEnrolled' || code === 'biometryNotAvailable' || code === 'noDeviceCredential') {
+        return { ok: false, reason: 'unavailable', message: 'Biometrics are not available right now. Use your PIN.' }
+      }
+      return { ok: false, reason: 'failed', message: 'Biometric unlock did not work. Use your PIN.' }
+    }
+  }
+  if (!credentialId) {
+    return {
+      ok: false,
+      reason: 'unavailable',
+      message: 'Biometric unlock needs to be set up again in Settings. Use your PIN.'
+    }
+  }
+  if (!webAvailable()) {
+    return { ok: false, reason: 'unavailable', message: 'Biometric unlock is not supported here. Use your PIN.' }
+  }
+  try {
+    const id = fromBase64Url(credentialId)
+    if (!id.length) throw new Error('Invalid credential id')
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge: randomBytes(32),
+        allowCredentials: [{ type: 'public-key', id, transports: ['internal'] }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    })
+    if (!assertion) {
+      return { ok: false, reason: 'failed', message: 'Biometric unlock did not work. Use your PIN.' }
+    }
+    return { ok: true }
+  } catch (error) {
+    if (isBiometricCancel(error?.name)) return { ok: false, reason: 'cancelled' }
+    return { ok: false, reason: 'failed', message: 'Biometric unlock did not work. Use your PIN.' }
+  }
+}

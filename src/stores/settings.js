@@ -2,14 +2,18 @@ import { defineStore } from 'pinia'
 import { Preferences } from '@capacitor/preferences'
 import { Dark } from 'quasar'
 import { hashPin, randomHex, verifyPin } from 'src/utils/security'
+import { normalizeTextSize } from 'src/utils/constants'
 
 export const SETTINGS_KEY = 'dawn.settings.v1'
+
+let themeSwitchToken = 0
 
 export function defaultSettings() {
   return {
     name: '',
     sex: '',
     theme: 'system',
+    textSize: 'default',
     currency: 'PHP',
     locale: 'en-PH',
     dateFormat: 'DD/MM/YYYY',
@@ -31,7 +35,9 @@ export function defaultSettings() {
       pinHash: '',
       salt: '',
       pinLength: 0,
-      lockOnResume: true
+      lockOnResume: true,
+      biometric: false,
+      biometricId: ''
     }
   }
 }
@@ -40,12 +46,20 @@ function normalize(raw) {
   const defaults = defaultSettings()
   const data = raw && typeof raw === 'object' ? raw : {}
   const sex = data.sex === 'female' || data.sex === 'male' ? data.sex : ''
+  const lock = {
+    ...defaults.lock,
+    ...(data.lock && typeof data.lock === 'object' ? data.lock : {})
+  }
+  lock.enabled = Boolean(lock.enabled)
+  lock.biometric = Boolean(lock.biometric) && lock.enabled
+  lock.biometricId = lock.biometric && typeof lock.biometricId === 'string' ? lock.biometricId : ''
   return {
     ...defaults,
     ...data,
     sex,
+    textSize: normalizeTextSize(data.textSize),
     notifications: { ...defaults.notifications, ...(data.notifications || {}) },
-    lock: { ...defaults.lock, ...(data.lock || {}) }
+    lock
   }
 }
 
@@ -65,6 +79,7 @@ export const useSettingsStore = defineStore('settings', {
         Object.assign(this, defaultSettings())
       }
       this.loaded = true
+      this.applyTextSize()
       this.applyTheme()
     },
 
@@ -73,6 +88,7 @@ export const useSettingsStore = defineStore('settings', {
         name: this.name,
         sex: this.sex === 'female' || this.sex === 'male' ? this.sex : '',
         theme: this.theme,
+        textSize: normalizeTextSize(this.textSize),
         currency: this.currency,
         locale: this.locale,
         dateFormat: this.dateFormat,
@@ -106,16 +122,38 @@ export const useSettingsStore = defineStore('settings', {
       }
       await this.persist()
       if ('theme' in patch) this.applyTheme()
+      if ('textSize' in patch) this.applyTextSize()
     },
 
     applyTheme() {
       const theme = this.theme === 'system' ? 'auto' : this.theme === 'dark'
-      Dark.set(theme)
-      if (typeof document !== 'undefined') {
-        const meta = document.querySelector('meta[name="theme-color"]')
-        const isDark = Dark.isActive
-        if (meta) meta.setAttribute('content', isDark ? '#2A2830' : '#FFF8EF')
+      if (typeof document === 'undefined') {
+        Dark.set(theme)
+        return
       }
+      const root = document.documentElement
+      const token = ++themeSwitchToken
+      // Pause CSS transitions for one painted frame so switching themes is an
+      // instant repaint instead of animating every surface at once.
+      root.classList.add('theme-switching')
+      Dark.set(theme)
+      const meta = document.querySelector('meta[name="theme-color"]')
+      if (meta) meta.setAttribute('content', Dark.isActive ? '#2A2830' : '#FFF8EF')
+      const release = () => {
+        if (token === themeSwitchToken) root.classList.remove('theme-switching')
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(release))
+      } else {
+        release()
+      }
+    },
+
+    applyTextSize() {
+      if (typeof document === 'undefined') return
+      const size = normalizeTextSize(this.textSize)
+      this.textSize = size
+      document.documentElement.setAttribute('data-text-size', size)
     },
 
     async setLockPin(pin) {
@@ -131,7 +169,9 @@ export const useSettingsStore = defineStore('settings', {
     async disableLock(pin) {
       const valid = await verifyPin(String(pin || ''), this.lock.salt, this.lock.pinHash)
       if (!valid) throw new Error('That PIN is not correct.')
-      await this.update({ lock: { enabled: false, pinHash: '', salt: '', pinLength: 0 } })
+      await this.update({
+        lock: { enabled: false, pinHash: '', salt: '', pinLength: 0, biometric: false, biometricId: '' }
+      })
     },
 
     async verifyLockPin(pin) {
@@ -141,6 +181,7 @@ export const useSettingsStore = defineStore('settings', {
     async resetAll() {
       Object.assign(this, defaultSettings())
       await Preferences.remove({ key: SETTINGS_KEY })
+      this.applyTextSize()
       this.applyTheme()
     }
   }

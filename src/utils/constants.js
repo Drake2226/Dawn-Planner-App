@@ -155,3 +155,16 @@ export const DEFAULT_CYCLE_SETTINGS = {
   cycle_length: 28,
   period_length: 5
 }
+
+export const TEXT_SIZE_VALUES = ['small', 'default', 'large', 'xlarge']
+
+export const TEXT_SIZE_OPTIONS = [
+  { value: 'small', label: 'Small' },
+  { value: 'default', label: 'Default' },
+  { value: 'large', label: 'Large' },
+  { value: 'xlarge', label: 'XL' }
+]
+
+export function normalizeTextSize(value) {
+  return TEXT_SIZE_VALUES.includes(value) ? value : 'default'
+}

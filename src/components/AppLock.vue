@@ -7,7 +7,20 @@
       <BrandMark :size="128" />
       <p class="eyebrow" style="margin-top: 18px">Dawn Planner is locked</p>
       <h1 class="boot-title" style="margin-top: 4px">Welcome back{{ settings.name ? `, ${settings.name}` : '' }}</h1>
-      <p class="tiny" style="margin-top: 6px">Enter your PIN to open your private planner.</p>
+      <p class="tiny" style="margin-top: 6px">
+        {{ biometricAvailable ? `Enter your PIN or use ${biometricLabel} to open your private planner.` : 'Enter your PIN to open your private planner.' }}
+      </p>
+
+      <button
+        v-if="biometricAvailable"
+        type="button"
+        class="btn btn-soft lock-biometric-btn"
+        :disabled="biometricBusy || checking"
+        @click="unlockWithBiometric()"
+      >
+        <ScanFace :size="19" />
+        {{ biometricBusy ? `Waiting for ${biometricLabel}…` : `Unlock with ${biometricLabel}` }}
+      </button>
 
       <div class="lock-dots" aria-label="PIN entry" role="status">
         <span
@@ -49,10 +62,11 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { Delete, Check } from 'lucide-vue-next'
+import { Delete, Check, ScanFace } from 'lucide-vue-next'
 import BrandMark from 'src/components/BrandMark.vue'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
+import { getBiometricAvailability, verifyBiometric } from 'src/services/BiometricService'
 
 const settings = useSettingsStore()
 const ui = useUiStore()
@@ -61,8 +75,35 @@ const pin = ref('')
 const error = ref('')
 const shake = ref(false)
 const checking = ref(false)
+const biometricAvailable = ref(false)
+const biometricLabel = ref('Biometrics')
+const biometricBusy = ref(false)
+let autoPrompted = false
 
 const pinLength = computed(() => Math.max(4, Number(settings.lock.pinLength) || 6))
+
+async function unlockWithBiometric({ auto = false } = {}) {
+  if (biometricBusy.value || checking.value) return
+  biometricBusy.value = true
+  try {
+    const result = await verifyBiometric({ credentialId: settings.lock.biometricId })
+    if (result.ok) {
+      pin.value = ''
+      error.value = ''
+      ui.unlock()
+      return
+    }
+    if (result.reason === 'cancelled') {
+      if (!auto) error.value = ''
+    } else {
+      error.value = result.message || `${biometricLabel.value} did not work. Use your PIN.`
+    }
+  } catch {
+    error.value = `${biometricLabel.value} did not work. Use your PIN.`
+  } finally {
+    biometricBusy.value = false
+  }
+}
 
 function press(digit) {
   if (checking.value || pin.value.length >= pinLength.value) return
@@ -116,9 +157,23 @@ function onKeydown(event) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   // Physical keyboards are handy on desktop and Chromebooks.
   window.addEventListener('keydown', onKeydown)
+  if (!settings.lock.biometric) return
+  try {
+    const info = await getBiometricAvailability()
+    if (!info.available) return
+    biometricAvailable.value = true
+    biometricLabel.value = info.label || 'Biometrics'
+    if (!autoPrompted) {
+      autoPrompted = true
+      // Ask once on open; cancelling quietly leaves the PIN keypad ready.
+      await unlockWithBiometric({ auto: true })
+    }
+  } catch {
+    // PIN entry always stays available.
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-text-size="default">
   <head>
     <meta charset="utf-8" />
     <meta
@@ -15,6 +15,20 @@
     <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
     <link rel="manifest" href="assets/site.webmanifest" />
+    <script>
+      // Apply the saved text size before first paint to avoid a size flash.
+      ;(function () {
+        try {
+          var raw = localStorage.getItem('CapacitorStorage.dawn.settings.v1')
+          var size = raw ? JSON.parse(raw).textSize : ''
+          if (['small', 'default', 'large', 'xlarge'].indexOf(size) !== -1) {
+            document.documentElement.setAttribute('data-text-size', size)
+          }
+        } catch (error) {
+          // Fall back to the default text size.
+        }
+      })()
+    </script>
     <style>
       #app-splash {
         position: fixed;

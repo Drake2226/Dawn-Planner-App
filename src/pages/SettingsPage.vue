@@ -47,6 +47,9 @@
         <p class="field-label" style="margin-bottom: 8px">Theme</p>
         <SegmentedControl :model-value="settings.theme" :options="themeOptions" aria-label="Theme" @update:model-value="setTheme" />
 
+        <p class="field-label" style="margin: 14px 0 8px">Text size</p>
+        <SegmentedControl :model-value="settings.textSize" :options="textSizeOptions" aria-label="Text size" @update:model-value="setTextSize" />
+
         <div class="divider" style="margin: 14px 0 6px"></div>
 
         <div class="switch-row">
@@ -164,6 +167,22 @@
 
         <template v-if="settings.lock.enabled">
           <div class="divider" style="margin: 10px 0 6px"></div>
+          <div v-if="biometric.available" class="switch-row">
+            <div class="switch-copy">
+              <span class="switch-title">Unlock with {{ biometric.label }}</span>
+              <span class="tiny">Skip typing your PIN when {{ biometric.label }} is available. Your PIN always works as a backup.</span>
+            </div>
+            <button
+              type="button"
+              class="switch"
+              role="switch"
+              :aria-checked="Boolean(settings.lock.biometric)"
+              :aria-label="`Toggle unlock with ${biometric.label}`"
+              :disabled="biometric.busy"
+              @click="toggleBiometric"
+            ></button>
+          </div>
+          <div v-if="biometric.available" class="divider" style="margin: 10px 0 6px"></div>
           <div class="switch-row">
             <div class="switch-copy">
               <span class="switch-title">Lock when leaving the app</span>
@@ -439,12 +458,13 @@ import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
 import { todayISO } from 'src/utils/dates'
-import { CURRENCY_CODES } from 'src/utils/constants'
+import { CURRENCY_CODES, TEXT_SIZE_OPTIONS } from 'src/utils/constants'
 import { pickTextFile, saveTextFile } from 'src/utils/files'
 import {
   createBackup, restoreBackup, isEncryptedBackup, clearAllUserData, countAllRecords,
   MODULE_EXPORTS, exportModuleData
 } from 'src/services/BackupService'
+import { enrollBiometric, getBiometricAvailability } from 'src/services/BiometricService'
 
 const APP_VERSION = '1.0.0'
 
@@ -458,6 +478,8 @@ const themeOptions = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' }
 ]
+
+const textSizeOptions = TEXT_SIZE_OPTIONS
 
 const localeOptions = [
   { value: 'en-PH', label: 'English (PH)' },
@@ -502,6 +524,12 @@ const lockSheet = reactive({
   busy: false
 })
 
+const biometric = reactive({
+  available: false,
+  busy: false,
+  label: 'Biometrics'
+})
+
 const profileInitial = computed(() => {
   const name = String(profileName.value || settings.name || '').trim()
   return name ? name.charAt(0).toUpperCase() : 'D'
@@ -533,8 +561,42 @@ async function setTheme(value) {
   await updateSetting('theme', value)
 }
 
+async function setTextSize(value) {
+  await updateSetting('textSize', value)
+}
+
 async function toggleGamification() {
   await updateSetting('gamification', !settings.gamification)
+}
+
+async function refreshBiometricAvailability() {
+  try {
+    const info = await getBiometricAvailability()
+    biometric.available = Boolean(info.available)
+    biometric.label = info.label || 'Biometrics'
+  } catch {
+    biometric.available = false
+  }
+}
+
+async function toggleBiometric() {
+  if (biometric.busy || !settings.lock.enabled) return
+  const label = biometric.label || 'Biometrics'
+  biometric.busy = true
+  try {
+    if (settings.lock.biometric) {
+      await settings.update({ lock: { biometric: false, biometricId: '' } })
+      ui.notify(`${label} unlock turned off`, 'info')
+    } else {
+      const credentialId = await enrollBiometric()
+      await settings.update({ lock: { biometric: true, biometricId: credentialId || '' } })
+      ui.notify(`${label} unlock is on`, 'success')
+    }
+  } catch (err) {
+    ui.notify(err?.message || 'Could not update biometric unlock.', 'error')
+  } finally {
+    biometric.busy = false
+  }
 }
 
 async function toggleNotifications() {
@@ -699,7 +761,10 @@ async function runClear() {
   }
 }
 
-onMounted(refreshCounts)
+onMounted(() => {
+  void refreshCounts()
+  void refreshBiometricAvailability()
+})
 </script>
 
 <style scoped>

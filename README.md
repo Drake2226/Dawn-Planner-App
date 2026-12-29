@@ -1,1 +1,51 @@
 # Dawn-Planner-App
+
+Dawn Planner is an offline-first, claymorphism personal life planner for Android, iOS and the web, built with Quasar, Vue 3 and Capacitor.
+
+## Development
+
+```bash
+npm install
+npm run dev
+npm test
+npm run build
+```
+
+The web build is deployed to GitHub Pages under `/Dawn-Planner-App/` by `.github/workflows/deploy-pages.yml`. Local builds use `/` as the base path.
+
+## App lock and biometric unlock
+
+App lock protects the planner with a 4–6 digit PIN. When a PIN is set and the device supports it, Settings → Privacy & app lock can also turn on biometric unlock:
+
+- **iOS builds:** Face ID or Touch ID.
+- **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available).
+- **Web / installed PWA:** Face ID, Touch ID or Android biometrics through the browser's WebAuthn platform authenticator. This works on HTTPS (including GitHub Pages) and localhost.
+
+The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting.
+
+### Native project setup
+
+The `android/` and `ios/` Capacitor projects are generated locally and are not committed to this repository. To build a native app with biometric unlock:
+
+```bash
+npm run build
+npx cap add android   # or: npx cap add ios
+npx cap sync
+```
+
+Then add the platform permissions:
+
+- **iOS:** add `NSFaceIDUsageDescription` to `ios/App/App/Info.plist`, for example:
+  ```xml
+  <key>NSFaceIDUsageDescription</key>
+  <string>Use Face ID to unlock Dawn Planner.</string>
+  ```
+- **Android:** the `@aparajita/capacitor-biometric-auth` plugin adds `USE_BIOMETRIC` to the merged manifest automatically. If you manage the manifest manually, declare `<uses-permission android:name="android.permission.USE_BIOMETRIC" />` in `android/app/src/main/AndroidManifest.xml`.
+
+Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.1.2` (compatible with Capacitor 6). On the web the plugin is never loaded; WebAuthn is used instead.
+
+## Appearance
+
+- **Theme:** System, Light or Dark. Switching themes temporarily freezes CSS transitions so low-end phones repaint instantly instead of animating every card and shadow.
+- **Text size:** Small, Default, Large or Extra large, stored locally with your settings and applied before first paint.
+- **Layout:** pages use the full screen width with responsive padding, full-width navigation and sheets, and a two-column home/progress layout on wide screens.
