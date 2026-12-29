@@ -8,6 +8,7 @@ export const SETTINGS_KEY = 'dawn.settings.v1'
 export function defaultSettings() {
   return {
     name: '',
+    sex: '',
     theme: 'system',
     currency: 'PHP',
     locale: 'en-PH',
@@ -38,9 +39,11 @@ export function defaultSettings() {
 function normalize(raw) {
   const defaults = defaultSettings()
   const data = raw && typeof raw === 'object' ? raw : {}
+  const sex = data.sex === 'female' || data.sex === 'male' ? data.sex : ''
   return {
     ...defaults,
     ...data,
+    sex,
     notifications: { ...defaults.notifications, ...(data.notifications || {}) },
     lock: { ...defaults.lock, ...(data.lock || {}) }
   }
@@ -68,6 +71,7 @@ export const useSettingsStore = defineStore('settings', {
     snapshot() {
       return {
         name: this.name,
+        sex: this.sex === 'female' || this.sex === 'male' ? this.sex : '',
         theme: this.theme,
         currency: this.currency,
         locale: this.locale,

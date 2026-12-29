@@ -159,6 +159,106 @@
           </div>
         </template>
 
+        <!-- Cycle -->
+        <template v-else-if="tab === 'cycle'">
+          <ClayCard tone="rose" padding="lg" class="cycle-hero">
+            <span class="hero-blob" aria-hidden="true"></span>
+            <p class="eyebrow">Cycle</p>
+            <h2 class="hero-heading">{{ cycleStatus.headline }}</h2>
+            <p class="hero-sub">{{ cycleStatus.detail }}</p>
+
+            <div class="cycle-hero-stats">
+              <div class="hero-stat">
+                <strong>{{ cycleOverview.cycleLength }}</strong>
+                <span>day cycle</span>
+              </div>
+              <div class="hero-stat">
+                <strong>{{ cycleOverview.periodLength }}</strong>
+                <span>day period</span>
+              </div>
+              <div class="hero-stat">
+                <strong>{{ cycleOverview.loggedCycles }}</strong>
+                <span>{{ cycleOverview.loggedCycles === 1 ? 'cycle logged' : 'cycles logged' }}</span>
+              </div>
+            </div>
+
+            <div class="cycle-hero-actions">
+              <button type="button" class="btn btn-soft btn-sm" @click="logFlowToday">
+                <Droplet :size="14" /> Log today
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="openCycleSettings">
+                <Settings2 :size="14" /> Settings
+              </button>
+            </div>
+            <p v-if="!cycleOverview.episodes.length" class="cycle-hint">
+              Tap a day on the calendar and choose “Had flow” to start tracking. Cycle length is set to your defaults until you log a few periods.
+            </p>
+            <p v-else-if="!hasAveragedCycle" class="cycle-hint">
+              Log a second period and Dawn will start estimating your next cycle from your own dates.
+            </p>
+          </ClayCard>
+
+          <ClayCard padding="md">
+            <div class="section-head" style="margin: 0 0 4px">
+              <h2 class="section-title">Cycle calendar</h2>
+              <button type="button" class="text-link" @click="goCycleCalendarToday">Today</button>
+            </div>
+            <CycleCalendar
+              ref="cycleCalendarRef"
+              v-model:model-month="calendarMonth"
+              :selected-date="cycleSelectedDate"
+              :logs-by-date="cycleOverview.logsByDate"
+              :predictions="cycleOverview.predictions"
+              @select="openCycleDaySheet"
+            />
+            <div class="cycle-legend-sub">
+              <span><i class="legend-dot legend-light"></i> Light</span>
+              <span><i class="legend-dot legend-medium"></i> Medium</span>
+              <span><i class="legend-dot legend-heavy"></i> Heavy</span>
+              <span><i class="legend-dot legend-symptom"></i> Symptoms</span>
+              <span><i class="legend-dot legend-noflow"></i> No flow logged</span>
+              <span><i class="legend-dot legend-predicted"></i> Predicted</span>
+            </div>
+            <p class="cycle-disclaimer">
+              <Info :size="15" style="flex-shrink: 0; margin-top: 1px" />
+              <span>Estimates only, based on your logs. Not medical advice or contraception.</span>
+            </p>
+          </ClayCard>
+
+          <ClayCard padding="md">
+            <div class="section-head" style="margin: 0 0 8px">
+              <h2 class="section-title">Recent periods</h2>
+              <span class="tiny">{{ cycleOverview.episodes.length }} logged</span>
+            </div>
+            <div v-if="!recentPeriods.length" class="tiny">No periods logged yet.</div>
+            <div v-else class="cycle-list">
+              <div v-for="period in recentPeriods" :key="period.start" class="cycle-row">
+                <div class="grow">
+                  <p class="cycle-row__title">{{ formatPeriodRange(period) }}</p>
+                </div>
+                <span class="cycle-badge">{{ periodLengthLabel(period) }}</span>
+              </div>
+            </div>
+          </ClayCard>
+
+          <ClayCard padding="md">
+            <div class="section-head" style="margin: 0 0 8px">
+              <h2 class="section-title">Symptoms</h2>
+              <span class="tiny">Period days</span>
+            </div>
+            <div v-if="!recentSymptoms.length" class="tiny">No symptoms logged yet.</div>
+            <div v-else class="symptom-summary">
+              <div v-for="item in recentSymptoms" :key="item.value" class="symptom-bar">
+                <span class="symptom-bar__label">{{ item.label }}</span>
+                <span class="symptom-bar__track" aria-hidden="true">
+                  <span class="symptom-bar__fill" :style="{ width: `${item.percent}%` }"></span>
+                </span>
+                <span class="symptom-bar__count">{{ item.count }}</span>
+              </div>
+            </div>
+          </ClayCard>
+        </template>
+
         <!-- Trends -->
         <template v-else-if="tab === 'trends'">
           <ClayCard padding="md">
@@ -310,6 +410,114 @@
         <button type="submit" class="btn btn-primary" form="meditation-form" :disabled="saving">Save session</button>
       </template>
     </ClaySheet>
+
+    <!-- Cycle day sheet -->
+    <ClaySheet v-model="cycleDayOpen" title="Log cycle day" :subtitle="cycleDaySubtitle">
+      <form id="cycle-day-form" novalidate @submit.prevent="saveCycleDay">
+        <div class="field">
+          <span class="field-label">Flow</span>
+          <div class="flow-choice" role="group" aria-label="Menstrual flow">
+            <button
+              type="button"
+              class="flow-btn"
+              :class="{ 'is-active': cycleDayForm.hasFlow === false }"
+              :aria-pressed="cycleDayForm.hasFlow === false"
+              @click="setFlowChoice(false)"
+            >
+              No flow
+            </button>
+            <button
+              type="button"
+              class="flow-btn"
+              :class="{ 'is-active': cycleDayForm.hasFlow === true }"
+              :aria-pressed="cycleDayForm.hasFlow === true"
+              @click="setFlowChoice(true)"
+            >
+              Had flow
+            </button>
+          </div>
+        </div>
+
+        <div v-if="cycleDayForm.hasFlow" class="field">
+          <span class="field-label">How heavy?</span>
+          <div class="chip-row" style="padding-bottom: 2px">
+            <button
+              v-for="option in CYCLE_FLOW_OPTIONS"
+              :key="option.value"
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': cycleDayForm.grade === option.value }"
+              :aria-pressed="cycleDayForm.grade === option.value"
+              @click="cycleDayForm.grade = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Symptoms</span>
+          <div class="symptom-toggle-grid" role="group" aria-label="Period symptoms">
+            <button
+              v-for="symptom in PERIOD_SYMPTOMS"
+              :key="symptom.value"
+              type="button"
+              class="symptom-toggle"
+              :class="{ 'is-active': cycleDayForm.symptoms.includes(symptom.value) }"
+              :aria-pressed="cycleDayForm.symptoms.includes(symptom.value)"
+              @click="toggleSymptom(symptom.value)"
+            >
+              {{ symptom.label }}
+            </button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Note (optional)</span>
+          <input v-model.trim="cycleDayForm.note" class="field-input" type="text" maxlength="140" placeholder="Anything you want to remember?" />
+        </label>
+
+        <button
+          v-if="cycleDayLog"
+          type="button"
+          class="btn btn-ghost btn-block"
+          :disabled="saving"
+          @click="clearCycleDayEntry"
+        >
+          <Trash2 :size="15" /> Clear this day
+        </button>
+      </form>
+
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="cycleDayOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary" form="cycle-day-form" :disabled="saving">Save day</button>
+      </template>
+    </ClaySheet>
+
+    <!-- Cycle settings sheet -->
+    <ClaySheet v-model="cycleSettingsOpen" title="Cycle settings" subtitle="Used for predictions until you log a few periods.">
+      <form id="cycle-settings-form" novalidate @submit.prevent="saveCycleSettingsForm">
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">Average cycle (days)</span>
+            <input v-model.number="cycleSettingsForm.cycle_length" class="field-input" type="number" min="15" max="60" inputmode="numeric" />
+          </label>
+          <label class="field">
+            <span class="field-label">Period length (days)</span>
+            <input v-model.number="cycleSettingsForm.period_length" class="field-input" type="number" min="1" max="14" inputmode="numeric" />
+          </label>
+        </div>
+        <p class="form-note">
+          <Info :size="16" style="flex-shrink: 0; margin-top: 1px" />
+          <span>Once you log two or more periods, Dawn averages your own dates instead. Estimates only — not medical advice or contraception.</span>
+        </p>
+      </form>
+
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="cycleSettingsOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary" form="cycle-settings-form" :disabled="saving">Save settings</button>
+      </template>
+    </ClaySheet>
   </q-page>
 </template>
 
@@ -317,7 +525,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import {
   ChevronLeft, ChevronRight, Droplets, Bed, Brain, Wind, Plus, Minus, GlassWater, Star,
-  Target, LoaderCircle
+  Target, LoaderCircle, Droplet, Settings2, Info, Trash2
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -327,23 +535,35 @@ import ProgressRing from 'src/components/ProgressRing.vue'
 import ProgressBar from 'src/components/ProgressBar.vue'
 import StatTile from 'src/components/StatTile.vue'
 import ClayChart from 'src/components/ClayChart.vue'
+import CycleCalendar from 'src/components/CycleCalendar.vue'
 import { useUiStore } from 'src/stores/ui'
+import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
-import { WATER_CUP_ML } from 'src/utils/constants'
-import { addDays, todayISO } from 'src/utils/dates'
+import {
+  WATER_CUP_ML, CYCLE_FLOW_OPTIONS, PERIOD_SYMPTOMS, CYCLE_SYMPTOM_MAP, DEFAULT_CYCLE_SETTINGS
+} from 'src/utils/constants'
+import { addDays, diffDays, monthKey, todayISO } from 'src/utils/dates'
 import {
   getWellnessDay, addWaterCup, removeLastWaterCup, saveSleepLog, logMeditation,
   logBreathingSession, getWellnessTrend, getWellnessGoals, saveWellnessGoals
 } from 'src/services/WellnessService'
+import {
+  getCycleOverview, getCycleDay, saveCycleDay as saveCycleDayEntry, clearCycleDay,
+  saveCycleSettings, formatCycleLogSummary
+} from 'src/services/CycleService'
 
 const ui = useUiStore()
+const settings = useSettingsStore()
 const { number, formatShortDate, formatShortWeekday, formatLongDate, formatDuration } = useFormat()
 
-const tabOptions = [
+const isFemale = computed(() => settings.sex === 'female')
+
+const tabOptions = computed(() => [
   { value: 'today', label: 'Today' },
+  ...(isFemale.value ? [{ value: 'cycle', label: 'Cycle' }] : []),
   { value: 'trends', label: 'Trends' },
   { value: 'goals', label: 'Goals' }
-]
+])
 
 const tab = ref('today')
 const loading = ref(true)
@@ -370,6 +590,28 @@ const meditationOpen = ref(false)
 const meditationForm = reactive({ minutes: 10 })
 
 const goalsForm = reactive({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1 })
+
+const emptyCycleOverview = {
+  episodes: [],
+  logsByDate: new Map(),
+  cycleLength: DEFAULT_CYCLE_SETTINGS.cycle_length,
+  periodLength: DEFAULT_CYCLE_SETTINGS.period_length,
+  lastEpisode: null,
+  isOnPeriod: false,
+  nextStart: null,
+  predictions: [],
+  loggedCycles: 0,
+  settings: { ...DEFAULT_CYCLE_SETTINGS }
+}
+const cycleOverview = ref({ ...emptyCycleOverview })
+const calendarMonth = ref(monthKey(todayISO()))
+const cycleSelectedDate = ref(todayISO())
+const cycleCalendarRef = ref(null)
+const cycleDayOpen = ref(false)
+const cycleDayLog = ref(null)
+const cycleDayForm = reactive({ hasFlow: true, grade: 'medium', symptoms: [], note: '' })
+const cycleSettingsOpen = ref(false)
+const cycleSettingsForm = reactive({ ...DEFAULT_CYCLE_SETTINGS })
 
 const isToday = computed(() => selectedDate.value === todayISO())
 
@@ -449,6 +691,59 @@ function shiftDay(amount) {
 function goToday() {
   selectedDate.value = todayISO()
 }
+
+const cycleStatus = computed(() => {
+  const overview = cycleOverview.value
+  const today = todayISO()
+  if (overview.isOnPeriod && overview.lastEpisode) {
+    return {
+      headline: `Period · day ${diffDays(overview.lastEpisode.start, today) + 1}`,
+      detail: `Started ${formatShortDate(overview.lastEpisode.start)}`
+    }
+  }
+  if (overview.nextStart) {
+    const inDays = diffDays(today, overview.nextStart)
+    const isLate = diffDays(overview.nextStart, today)
+    if (inDays > 1) {
+      return { headline: `Next period in ${inDays} days`, detail: `Estimated ${formatLongDate(overview.nextStart, false)}` }
+    }
+    if (inDays === 1) return { headline: 'Next period tomorrow', detail: `Estimated ${formatLongDate(overview.nextStart, false)}` }
+    if (inDays === 0) return { headline: 'Period expected today', detail: 'This is only an estimate.' }
+    if (isLate > 0 && isLate <= 10) return { headline: `${isLate} ${isLate === 1 ? 'day' : 'days'} past expected`, detail: 'Cycles vary. Keep logging to refine estimates.' }
+    return { headline: 'No period logged recently', detail: 'Tap a calendar day to log flow.' }
+  }
+  if (!overview.episodes.length) {
+    return { headline: 'Start tracking your cycle', detail: 'Log the first day of your period on the calendar.' }
+  }
+  return { headline: 'Cycle rhythm', detail: `Average ${overview.cycleLength}-day cycle` }
+})
+
+const hasAveragedCycle = computed(() => cycleOverview.value.loggedCycles >= 1)
+
+const recentPeriods = computed(() => {
+  const episodes = cycleOverview.value.episodes || []
+  return [...episodes].reverse().slice(0, 4)
+})
+
+const recentSymptoms = computed(() => {
+  const counts = new Map()
+  for (const log of cycleOverview.value.logsByDate?.values() || []) {
+    if (log?.flow && log.flow !== 'none') {
+      for (const value of log.symptoms || []) counts.set(value, (counts.get(value) || 0) + 1)
+    }
+  }
+  if (!counts.size) return []
+  const max = Math.max(...counts.values())
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([value, count]) => ({
+      value,
+      label: CYCLE_SYMPTOM_MAP[value]?.label || value,
+      count,
+      percent: Math.round((count / max) * 100)
+    }))
+})
 
 function openSleepSheet() {
   const sleep = day.value.sleep
@@ -544,6 +839,127 @@ async function saveGoals() {
   }
 }
 
+async function openCycleDaySheet(iso) {
+  cycleSelectedDate.value = iso
+  try {
+    const log = await getCycleDay(iso)
+    cycleDayLog.value = log
+    Object.assign(cycleDayForm, {
+      hasFlow: log ? log.flow !== 'none' : true,
+      grade: log && log.flow !== 'none' ? log.flow : 'medium',
+      symptoms: Array.isArray(log?.symptoms) ? [...log.symptoms] : [],
+      note: log?.note || ''
+    })
+    cycleDayOpen.value = true
+  } catch (err) {
+    ui.notify(err?.message || 'Could not open that day.', 'error')
+  }
+}
+
+function logFlowToday() {
+  openCycleDaySheet(todayISO())
+}
+
+function goCycleCalendarToday() {
+  calendarMonth.value = monthKey(todayISO())
+  cycleSelectedDate.value = todayISO()
+  cycleCalendarRef.value?.goTo(todayISO())
+}
+
+function setFlowChoice(hasFlow) {
+  cycleDayForm.hasFlow = hasFlow
+}
+
+function toggleSymptom(value) {
+  const index = cycleDayForm.symptoms.indexOf(value)
+  if (index >= 0) cycleDayForm.symptoms.splice(index, 1)
+  else cycleDayForm.symptoms.push(value)
+}
+
+async function saveCycleDay() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await saveCycleDayEntry(cycleSelectedDate.value, {
+      flow: cycleDayForm.hasFlow ? cycleDayForm.grade : 'none',
+      symptoms: cycleDayForm.symptoms,
+      note: cycleDayForm.note
+    })
+    cycleDayOpen.value = false
+    ui.notify('Cycle day saved')
+    await loadCycle()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not save that day.', 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function clearCycleDayEntry() {
+  saving.value = true
+  try {
+    await clearCycleDay(cycleSelectedDate.value)
+    cycleDayOpen.value = false
+    cycleDayLog.value = null
+    ui.notify('Cycle day cleared', 'info')
+    await loadCycle()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not clear that day.', 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+function openCycleSettings() {
+  const current = cycleOverview.value.settings || DEFAULT_CYCLE_SETTINGS
+  Object.assign(cycleSettingsForm, {
+    cycle_length: current.cycle_length,
+    period_length: current.period_length
+  })
+  cycleSettingsOpen.value = true
+}
+
+async function saveCycleSettingsForm() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await saveCycleSettings(cycleSettingsForm)
+    cycleSettingsOpen.value = false
+    ui.notify('Cycle settings saved')
+    await loadCycle()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not save cycle settings.', 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+const cycleDaySubtitle = computed(() => {
+  const parts = [formatLongDate(cycleSelectedDate.value)]
+  if (cycleDayLog.value) parts.push(formatCycleLogSummary(cycleDayLog.value))
+  return parts.join(' · ')
+})
+
+function formatPeriodRange(period) {
+  if (!period) return ''
+  if (period.start === period.end) return formatLongDate(period.start, false)
+  return `${formatShortDate(period.start)} – ${formatLongDate(period.end, false)}`
+}
+
+function periodLengthLabel(period) {
+  return `${period.days} ${period.days === 1 ? 'day' : 'days'}`
+}
+
+async function loadCycle() {
+  if (!isFemale.value) return
+  try {
+    const overview = await getCycleOverview(todayISO())
+    cycleOverview.value = { ...emptyCycleOverview, ...overview }
+  } catch (err) {
+    ui.notify(err?.message || 'Could not load your cycle.', 'error')
+  }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -557,6 +973,7 @@ async function load() {
     wellnessGoals.value = goals
     Object.assign(goalsForm, goals)
     loaded.value = true
+    await loadCycle()
   } catch (err) {
     ui.notify(err?.message || 'Could not load wellness data.', 'error')
   } finally {
@@ -567,6 +984,10 @@ async function load() {
 onMounted(load)
 watch(selectedDate, load)
 watch(() => ui.tick, load)
+watch(isFemale, value => {
+  if (!value && tab.value === 'cycle') tab.value = 'today'
+  if (value) loadCycle()
+})
 </script>
 
 <style scoped>
@@ -866,5 +1287,261 @@ watch(() => ui.tick, load)
 
 .spin {
   animation: spin 0.8s linear infinite;
+}
+
+.cycle-hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.cycle-hero-stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(169, 120, 98, 0.18);
+}
+
+.cycle-hero-actions {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cycle-hero-actions .btn {
+  flex: 1;
+}
+
+.cycle-hint {
+  position: relative;
+  margin-top: 11px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--tone-ink-soft);
+  line-height: 1.45;
+}
+
+.cycle-legend-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 11px;
+  margin-top: 10px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.cycle-legend-sub span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.legend-light {
+  background: #fbe3ea;
+  box-shadow: 0 0 0 1px rgba(169, 120, 98, 0.2);
+}
+
+.legend-medium {
+  background: #f3b3c7;
+}
+
+.legend-heavy {
+  background: #d9738f;
+}
+
+.legend-symptom {
+  background: #8a6fb8;
+}
+
+.legend-noflow {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgba(169, 120, 98, 0.55);
+}
+
+.legend-predicted {
+  background: transparent;
+  border: 1.5px solid var(--clay);
+}
+
+body.body--dark .legend-light {
+  background: #4b3641;
+}
+
+body.body--dark .legend-medium {
+  background: #a85f79;
+}
+
+body.body--dark .legend-symptom {
+  background: #c4b0ea;
+}
+
+body.body--dark .legend-noflow {
+  box-shadow: inset 0 0 0 1.5px rgba(225, 195, 175, 0.75);
+}
+
+.cycle-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--text-faint);
+  line-height: 1.4;
+}
+
+.cycle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cycle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.cycle-row:last-child {
+  border-bottom: 0;
+}
+
+.cycle-row__title {
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.cycle-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--tone-ink);
+  background: var(--rose);
+  border-radius: 999px;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+
+.symptom-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.symptom-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.symptom-bar__label {
+  width: 108px;
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.symptom-bar__track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  box-shadow: var(--clay-inset);
+  overflow: hidden;
+}
+
+.symptom-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rose);
+}
+
+.symptom-bar__count {
+  width: 18px;
+  text-align: right;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-faint);
+}
+
+.flow-choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.flow-btn {
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface-muted);
+  box-shadow: var(--clay-inset);
+  color: var(--text-soft);
+  font: inherit;
+  font-weight: 800;
+  font-size: 0.85rem;
+  padding: 12px 10px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.flow-btn.is-active {
+  background: var(--rose);
+  color: var(--tone-ink);
+  box-shadow: 3px 3px 8px rgba(169, 120, 98, 0.18), -2px -2px 6px rgba(255, 255, 255, 0.6);
+}
+
+.symptom-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.symptom-toggle {
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  box-shadow: var(--clay-inset);
+  color: var(--text-soft);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.76rem;
+  padding: 10px 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.symptom-toggle.is-active {
+  background: var(--lavender);
+  color: var(--tone-ink);
+  box-shadow: 2px 2px 6px rgba(169, 120, 98, 0.16);
+}
+
+@media (max-width: 360px) {
+  .symptom-bar__label {
+    width: 88px;
+  }
+
+  .symptom-toggle-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

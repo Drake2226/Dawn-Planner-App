@@ -120,3 +120,38 @@ export const CURRENCY_CODES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 
 
 export const WATER_CUP_ML = 250
 export const PAGE_SIZE = 20
+
+export const CYCLE_FLOW_OPTIONS = [
+  { value: 'light', label: 'Light' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'heavy', label: 'Heavy' }
+]
+
+export const CYCLE_FLOW_LABELS = {
+  none: 'No flow',
+  light: 'Light',
+  medium: 'Medium',
+  heavy: 'Heavy'
+}
+
+export const PERIOD_SYMPTOMS = [
+  { value: 'cramps', label: 'Cramps' },
+  { value: 'headache', label: 'Headache' },
+  { value: 'bloating', label: 'Bloating' },
+  { value: 'back_pain', label: 'Back pain' },
+  { value: 'tender_breasts', label: 'Tender breasts' },
+  { value: 'fatigue', label: 'Fatigue' },
+  { value: 'mood_swings', label: 'Mood swings' },
+  { value: 'acne', label: 'Acne' },
+  { value: 'nausea', label: 'Nausea' },
+  { value: 'food_cravings', label: 'Food cravings' },
+  { value: 'trouble_sleeping', label: 'Trouble sleeping' },
+  { value: 'dizziness', label: 'Dizziness' }
+]
+
+export const CYCLE_SYMPTOM_MAP = Object.fromEntries(PERIOD_SYMPTOMS.map(item => [item.value, item]))
+
+export const DEFAULT_CYCLE_SETTINGS = {
+  cycle_length: 28,
+  period_length: 5
+}

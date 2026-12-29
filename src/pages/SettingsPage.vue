@@ -26,6 +26,17 @@
             Save
           </button>
         </form>
+
+        <div class="profile-sex">
+          <span class="field-label">I am</span>
+          <SegmentedControl
+            :model-value="settings.sex || 'unset'"
+            :options="sexOptions"
+            aria-label="Sex, used for cycle tracking"
+            @update:model-value="updateSetting('sex', $event === 'unset' ? '' : $event)"
+          />
+          <p class="tiny">Cycle tracking appears in Wellness for female users. Switching never deletes logged days.</p>
+        </div>
       </ClayCard>
 
       <!-- Appearance -->
@@ -457,6 +468,12 @@ const localeOptions = [
 
 const dateFormatOptions = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'D MMM YYYY']
 
+const sexOptions = [
+  { value: 'unset', label: 'Not set' },
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' }
+]
+
 const profileName = ref(settings.name)
 const profileSaving = ref(false)
 
@@ -745,6 +762,16 @@ onMounted(refreshCounts)
 .profile-form .btn {
   flex-shrink: 0;
   height: 44px;
+}
+
+.profile-sex {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(169, 120, 98, 0.18);
 }
 
 .action-row {

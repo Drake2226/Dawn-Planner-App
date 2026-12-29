@@ -7,6 +7,22 @@ export const migrations = [
     version: 1,
     name: 'initial_schema',
     statements: [...SCHEMA_STATEMENTS, ...INDEX_STATEMENTS]
+  },
+  {
+    version: 2,
+    name: 'cycle_tracking',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS cycle_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        log_date TEXT NOT NULL UNIQUE,
+        flow TEXT NOT NULL DEFAULT 'none' CHECK (flow IN ('none','light','medium','heavy')),
+        symptoms TEXT NOT NULL DEFAULT '[]',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_cycle_logs_date ON cycle_logs(log_date)`
+    ]
   }
 ]
 

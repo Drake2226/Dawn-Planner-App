@@ -1,5 +1,5 @@
-// SQLite schema. All persistent app data lives in these 22 tables.
-export const SCHEMA_VERSION = 1
+// SQLite schema. All persistent app data lives in these 23 tables.
+export const SCHEMA_VERSION = 2
 
 export const TABLE_NAMES = [
   'settings',
@@ -23,7 +23,8 @@ export const TABLE_NAMES = [
   'sleep_logs',
   'achievements',
   'user_progress',
-  'notification_records'
+  'notification_records',
+  'cycle_logs'
 ]
 
 export const SCHEMA_STATEMENTS = [
@@ -281,6 +282,15 @@ export const SCHEMA_STATEMENTS = [
     repeat_rule TEXT NOT NULL DEFAULT 'none',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS cycle_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    log_date TEXT NOT NULL UNIQUE,
+    flow TEXT NOT NULL DEFAULT 'none' CHECK (flow IN ('none','light','medium','heavy')),
+    symptoms TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   )`
 ]
 
@@ -301,5 +311,6 @@ export const INDEX_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_sleep_logs_date ON sleep_logs(log_date)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_module ON notification_records(module, record_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_schedule ON notification_records(schedule_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_categories_type ON categories(type)`
+  `CREATE INDEX IF NOT EXISTS idx_categories_type ON categories(type)`,
+  `CREATE INDEX IF NOT EXISTS idx_cycle_logs_date ON cycle_logs(log_date)`
 ]
