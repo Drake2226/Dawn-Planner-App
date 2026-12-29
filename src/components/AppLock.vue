@@ -1,7 +1,18 @@
 <template>
-  <div class="lock-screen">
+  <div class="lock-screen" :class="{ 'lock-screen--passcode': step === 'passcode' }">
     <span class="lock-blob lock-blob--one"></span>
     <span class="lock-blob lock-blob--two"></span>
+
+    <button
+      v-if="step === 'passcode'"
+      type="button"
+      class="lock-back"
+      :disabled="checking"
+      @click="backToMethods"
+    >
+      <ArrowLeft :size="16" />
+      Back
+    </button>
 
     <div class="lock-content" :class="{ shake: step === 'passcode' && shake, 'lock-content--method': step === 'method' }">
       <BrandMark :size="128" />
@@ -48,11 +59,6 @@
       </template>
 
       <template v-else-if="step === 'passcode'">
-        <button type="button" class="lock-back" :disabled="checking" @click="backToMethods">
-          <ArrowLeft :size="16" />
-          Back
-        </button>
-
         <p class="eyebrow">Passcode required</p>
         <h1 class="boot-title" style="margin-top: 4px">Enter your passcode</h1>
         <p class="tiny" style="margin-top: 6px">Use the app passcode you set in Settings.</p>
