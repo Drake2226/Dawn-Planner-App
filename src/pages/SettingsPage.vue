@@ -170,7 +170,11 @@
           <div v-if="biometric.available" class="switch-row">
             <div class="switch-copy">
               <span class="switch-title">Unlock with {{ biometric.label }}</span>
-              <span class="tiny">Skip typing your PIN when {{ biometric.label }} is available. Your PIN always works as a backup.</span>
+              <span class="tiny">
+                {{ biometric.kind === 'web'
+                  ? `Use this device's screen lock (face, fingerprint or PIN). Your planner PIN always works as a backup.`
+                  : `Skip typing your PIN when ${biometric.label} is available. Your PIN always works as a backup.` }}
+              </span>
             </div>
             <button
               type="button"
@@ -443,7 +447,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Save, Info, Bell, Lock, KeyRound, Database, Download, Upload, FileDown, Trash2,
@@ -527,6 +531,7 @@ const lockSheet = reactive({
 const biometric = reactive({
   available: false,
   busy: false,
+  kind: 'biometric',
   label: 'Biometrics'
 })
 
@@ -573,6 +578,7 @@ async function refreshBiometricAvailability() {
   try {
     const info = await getBiometricAvailability()
     biometric.available = Boolean(info.available)
+    biometric.kind = info.kind || 'biometric'
     biometric.label = info.label || 'Biometrics'
   } catch {
     biometric.available = false
@@ -596,6 +602,7 @@ async function toggleBiometric() {
     ui.notify(err?.message || 'Could not update biometric unlock.', 'error')
   } finally {
     biometric.busy = false
+    await refreshBiometricAvailability()
   }
 }
 
@@ -642,6 +649,7 @@ async function submitLock() {
     if (lockSheet.mode === 'disable') {
       await settings.disableLock(lockSheet.currentPin)
       lockSheet.open = false
+      await refreshBiometricAvailability()
       ui.notify('App lock turned off', 'info')
       return
     }
@@ -660,6 +668,7 @@ async function submitLock() {
 
     await settings.setLockPin(lockSheet.pin)
     lockSheet.open = false
+    await refreshBiometricAvailability()
     ui.notify(lockSheet.mode === 'change' ? 'PIN changed' : 'App lock is on', 'success')
   } catch (err) {
     ui.notify(err?.message || 'Could not update the app lock.', 'error')
@@ -761,9 +770,18 @@ async function runClear() {
   }
 }
 
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') void refreshBiometricAvailability()
+}
+
 onMounted(() => {
   void refreshCounts()
   void refreshBiometricAvailability()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 

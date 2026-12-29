@@ -3,10 +3,54 @@ import { Preferences } from '@capacitor/preferences'
 import { Dark } from 'quasar'
 import { hashPin, randomHex, verifyPin } from 'src/utils/security'
 import { normalizeTextSize } from 'src/utils/constants'
+import {
+  normalizeThemeMode,
+  resolveTheme,
+  themeColor,
+  themedManifestHref
+} from 'src/utils/theme'
 
 export const SETTINGS_KEY = 'dawn.settings.v1'
 
 let themeSwitchToken = 0
+const systemThemeListeners = new WeakSet()
+
+function systemPrefersDark() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  } catch {
+    return false
+  }
+}
+
+function applyDocumentTheme(resolved) {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  root.setAttribute('data-theme', resolved)
+  const color = themeColor(resolved)
+  root.style.backgroundColor = color
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', color)
+  const manifest = document.querySelector('link[rel="manifest"]')
+  if (manifest) {
+    const current = manifest.getAttribute('href') || ''
+    const next = themedManifestHref(current, resolved)
+    if (next !== current) manifest.setAttribute('href', next)
+  }
+}
+
+function bindSystemThemeListener(store) {
+  if (systemThemeListeners.has(store)) return
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+  const query = window.matchMedia('(prefers-color-scheme: dark)')
+  const onChange = () => {
+    if (store.theme === 'system') store.applyTheme()
+  }
+  if (typeof query.addEventListener === 'function') query.addEventListener('change', onChange)
+  else if (typeof query.addListener === 'function') query.addListener(onChange)
+  systemThemeListeners.add(store)
+}
 
 export function defaultSettings() {
   return {
@@ -57,6 +101,7 @@ function normalize(raw) {
     ...defaults,
     ...data,
     sex,
+    theme: normalizeThemeMode(data.theme),
     textSize: normalizeTextSize(data.textSize),
     notifications: { ...defaults.notifications, ...(data.notifications || {}) },
     lock
@@ -126,19 +171,25 @@ export const useSettingsStore = defineStore('settings', {
     },
 
     applyTheme() {
-      const theme = this.theme === 'system' ? 'auto' : this.theme === 'dark'
+      const mode = normalizeThemeMode(this.theme)
+      this.theme = mode
+      const theme = mode === 'system' ? 'auto' : mode === 'dark'
       if (typeof document === 'undefined') {
         Dark.set(theme)
         return
       }
       const root = document.documentElement
+      const resolved = resolveTheme(mode, systemPrefersDark())
       const token = ++themeSwitchToken
       // Pause CSS transitions for one painted frame so switching themes is an
       // instant repaint instead of animating every surface at once.
       root.classList.add('theme-switching')
       Dark.set(theme)
-      const meta = document.querySelector('meta[name="theme-color"]')
-      if (meta) meta.setAttribute('content', Dark.isActive ? '#2A2830' : '#FFF8EF')
+      bindSystemThemeListener(this)
+      // Keep <html>, the browser theme-color and the active manifest in sync so
+      // the root canvas, status bar and Android navigation/gesture strip follow
+      // the selected theme as well.
+      applyDocumentTheme(resolved)
       const release = () => {
         if (token === themeSwitchToken) root.classList.remove('theme-switching')
       }

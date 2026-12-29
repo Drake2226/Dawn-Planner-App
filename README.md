@@ -18,8 +18,8 @@ The web build is deployed to GitHub Pages under `/Dawn-Planner-App/` by `.github
 App lock protects the planner with a 4–6 digit PIN. When a PIN is set and the device supports it, Settings → Privacy & app lock can also turn on biometric unlock:
 
 - **iOS builds:** Face ID or Touch ID.
-- **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available).
-- **Web / installed PWA:** Face ID, Touch ID or Android biometrics through the browser's WebAuthn platform authenticator. This works on HTTPS (including GitHub Pages) and localhost.
+- **Android builds:** fingerprint, face or iris unlock (shown as "Biometrics" when several are available). The native prompt accepts weak Android biometry, so convenience-class face unlock works.
+- **Web / installed PWA:** Face ID, Touch ID or Android biometrics through the browser's WebAuthn platform authenticator with a local device credential. This works on HTTPS (including GitHub Pages) and localhost. On Android, WebAuthn exposes fingerprint or device screen lock (face unlock only on devices where the browser treats it as strong biometrics); a native build is needed for weak face unlock.
 
 The PIN always remains available as a fallback. Turning off app lock clears the saved biometric setting.
 
@@ -42,10 +42,10 @@ Then add the platform permissions:
   ```
 - **Android:** the `@aparajita/capacitor-biometric-auth` plugin adds `USE_BIOMETRIC` to the merged manifest automatically. If you manage the manifest manually, declare `<uses-permission android:name="android.permission.USE_BIOMETRIC" />` in `android/app/src/main/AndroidManifest.xml`.
 
-Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.1.2` (compatible with Capacitor 6). On the web the plugin is never loaded; WebAuthn is used instead.
+Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.0.0` (compatible with Capacitor 6; later releases target Capacitor 7+). On the web the plugin is never loaded; WebAuthn is used instead.
 
 ## Appearance
 
-- **Theme:** System, Light or Dark. Switching themes temporarily freezes CSS transitions so low-end phones repaint instantly instead of animating every card and shadow.
+- **Theme:** System, Light or Dark. Switching themes temporarily freezes CSS transitions so low-end phones repaint instantly instead of animating every card and shadow. The root canvas, `theme-color`, and a matching light/dark web manifest (`site.webmanifest` / `site-dark.webmanifest`) are updated before first paint so the Android status bar and navigation/gesture strip follow the active theme. After a theme-color change, an installed Android PWA may need to be reopened, updated, or reinstalled before the system bar picks up the new color.
 - **Text size:** Small, Default, Large or Extra large, stored locally with your settings and applied before first paint.
 - **Layout:** pages use the full screen width with responsive padding, full-width navigation and sheets, and a two-column home/progress layout on wide screens.

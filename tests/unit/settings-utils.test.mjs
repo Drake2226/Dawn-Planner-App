@@ -4,9 +4,13 @@ import { TEXT_SIZE_OPTIONS, TEXT_SIZE_VALUES, normalizeTextSize } from '../../sr
 import {
   biometricLabel,
   isBiometricCancel,
+  nativeBiometricEnrollError,
   nativeBiometricKind,
+  nativeBiometricVerifyError,
   normalizeBiometricKind,
-  webBiometricLabel
+  webBiometricEnrollError,
+  webBiometricLabel,
+  webBiometricVerifyError
 } from '../../src/utils/biometric.js'
 
 test('normalizeTextSize keeps known sizes and falls back to default', () => {
@@ -59,4 +63,57 @@ test('isBiometricCancel classifies user cancellations', () => {
   for (const code of ['authenticationFailed', 'biometryLockout', 'biometryNotAvailable', 'TypeError', '']) {
     assert.equal(isBiometricCancel(code), false, code)
   }
+})
+
+test('nativeBiometricVerifyError maps plugin error codes', () => {
+  assert.deepEqual(nativeBiometricVerifyError('userCancel'), {
+    reason: 'cancelled',
+    message: 'Biometric unlock was cancelled. Use your PIN or try again.'
+  })
+  assert.deepEqual(nativeBiometricVerifyError('biometryLockout'), {
+    reason: 'failed',
+    message: 'Biometrics are locked. Use your PIN for now.'
+  })
+  for (const code of ['biometryNotEnrolled', 'biometryNotAvailable', 'noDeviceCredential', 'passcodeNotSet']) {
+    assert.equal(nativeBiometricVerifyError(code).reason, 'unavailable', code)
+  }
+  assert.match(nativeBiometricVerifyError('authenticationFailed').message, /recognize/i)
+  assert.equal(nativeBiometricVerifyError('somethingElse').reason, 'failed')
+})
+
+test('nativeBiometricEnrollError maps plugin error codes', () => {
+  assert.match(nativeBiometricEnrollError('userCancel'), /cancelled/i)
+  assert.match(nativeBiometricEnrollError('biometryLockout'), /locked/i)
+  for (const code of ['biometryNotEnrolled', 'biometryNotAvailable', 'noDeviceCredential', 'passcodeNotSet']) {
+    assert.match(nativeBiometricEnrollError(code), /screen lock/i, code)
+  }
+  assert.match(nativeBiometricEnrollError('authenticationFailed'), /recognize/i)
+  assert.match(nativeBiometricEnrollError(''), /Could not verify/i)
+})
+
+test('webBiometricEnrollError gives actionable messages', () => {
+  assert.match(webBiometricEnrollError('NotAllowedError'), /cancelled|unavailable/i)
+  assert.match(webBiometricEnrollError('AbortError'), /cancelled|unavailable/i)
+  assert.match(webBiometricEnrollError('InvalidStateError'), /already exists/i)
+  assert.match(webBiometricEnrollError('NotSupportedError'), /not support/i)
+  assert.match(webBiometricEnrollError('SecurityError'), /HTTPS/i)
+  assert.match(webBiometricEnrollError('ConstraintError'), /screen lock/i)
+  assert.match(webBiometricEnrollError('OtherError'), /Could not set up/i)
+})
+
+test('webBiometricVerifyError classifies cancellation and other failures', () => {
+  for (const name of ['NotAllowedError', 'AbortError']) {
+    const result = webBiometricVerifyError(name)
+    assert.equal(result.reason, 'cancelled', name)
+    assert.match(result.message, /cancelled|timed out/i)
+    assert.match(result.message, /PIN/)
+  }
+  for (const name of ['InvalidStateError', 'NotSupportedError', 'SecurityError']) {
+    const result = webBiometricVerifyError(name)
+    assert.equal(result.reason, 'unavailable', name)
+    assert.match(result.message, /PIN/)
+  }
+  assert.equal(webBiometricVerifyError('InvalidStateError').message, 'Biometric unlock needs to be set up again in Settings. Use your PIN.')
+  assert.equal(webBiometricVerifyError('UnknownError').reason, 'failed')
+  assert.match(webBiometricVerifyError('UnknownError').message, /did not work/i)
 })

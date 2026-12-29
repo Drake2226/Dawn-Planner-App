@@ -16,16 +16,43 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
     <link rel="manifest" href="assets/site.webmanifest" />
     <script>
-      // Apply the saved text size before first paint to avoid a size flash.
+      // Apply the saved text size, theme and system bar colors before first paint.
       ;(function () {
+        var root = document.documentElement
+        var dark = false
+        try {
+          dark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        } catch (error) {
+          dark = false
+        }
         try {
           var raw = localStorage.getItem('CapacitorStorage.dawn.settings.v1')
-          var size = raw ? JSON.parse(raw).textSize : ''
+          var saved = raw ? JSON.parse(raw) : null
+          var size = saved && saved.textSize
           if (['small', 'default', 'large', 'xlarge'].indexOf(size) !== -1) {
-            document.documentElement.setAttribute('data-text-size', size)
+            root.setAttribute('data-text-size', size)
+          }
+          if (saved && (saved.theme === 'light' || saved.theme === 'dark')) {
+            dark = saved.theme === 'dark'
           }
         } catch (error) {
-          // Fall back to the default text size.
+          // Fall back to the system theme and default text size.
+        }
+        var color = dark ? '#2A2830' : '#FFF8EF'
+        root.setAttribute('data-theme', dark ? 'dark' : 'light')
+        root.style.backgroundColor = color
+        try {
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', color)
+          var manifest = document.querySelector('link[rel="manifest"]')
+          if (manifest && dark) {
+            var href = manifest.getAttribute('href') || ''
+            if (href.indexOf('site.webmanifest') !== -1) {
+              manifest.setAttribute('href', href.replace('site.webmanifest', 'site-dark.webmanifest'))
+            }
+          }
+        } catch (error) {
+          // The document head may not expose these tags in some embeddings.
         }
       })()
     </script>
@@ -134,26 +161,24 @@
           transform: translate(-24px, -18px);
         }
       }
-      @media (prefers-color-scheme: dark) {
-        #app-splash {
-          background:
-            radial-gradient(circle at 50% 40%, rgba(234, 213, 158, 0.24), rgba(234, 213, 158, 0) 36%),
-            #2a2830;
-          color: #f8f2ec;
-        }
-        #app-splash::before {
-          background: #e2b09f;
-          opacity: 0.34;
-        }
-        #app-splash::after {
-          background: #c8bdea;
-          opacity: 0.32;
-        }
-        #app-splash .splash-mark {
-          box-shadow:
-            8px 9px 20px rgba(0, 0, 0, 0.4),
-            -5px -5px 14px rgba(255, 255, 255, 0.05);
-        }
+      html[data-theme='dark'] #app-splash {
+        background:
+          radial-gradient(circle at 50% 40%, rgba(234, 213, 158, 0.24), rgba(234, 213, 158, 0) 36%),
+          #2a2830;
+        color: #f8f2ec;
+      }
+      html[data-theme='dark'] #app-splash::before {
+        background: #e2b09f;
+        opacity: 0.34;
+      }
+      html[data-theme='dark'] #app-splash::after {
+        background: #c8bdea;
+        opacity: 0.32;
+      }
+      html[data-theme='dark'] #app-splash .splash-mark {
+        box-shadow:
+          8px 9px 20px rgba(0, 0, 0, 0.4),
+          -5px -5px 14px rgba(255, 255, 255, 0.05);
       }
       @media (prefers-reduced-motion: reduce) {
         #app-splash::before,

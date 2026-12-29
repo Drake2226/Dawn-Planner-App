@@ -94,7 +94,9 @@ async function unlockWithBiometric({ auto = false } = {}) {
       return
     }
     if (result.reason === 'cancelled') {
-      if (!auto) error.value = ''
+      error.value = auto
+        ? ''
+        : result.message || `${biometricLabel.value} was cancelled. Try again or use your PIN.`
     } else {
       error.value = result.message || `${biometricLabel.value} did not work. Use your PIN.`
     }
