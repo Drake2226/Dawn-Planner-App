@@ -2,7 +2,7 @@ import { insert, query, run } from 'src/database/connection'
 import { nowISO, updateById } from './helpers'
 
 const WELLNESS_COLUMNS = [
-  'water_goal', 'sleep_goal', 'meditation_goal', 'breathing_goal', 'meditation_minutes',
+  'water_goal', 'sleep_goal', 'meditation_goal', 'breathing_goal', 'steps_goal', 'meditation_minutes',
   'breathing_sessions', 'note'
 ]
 const SLEEP_COLUMNS = ['bedtime', 'wake_time', 'duration_minutes', 'quality', 'note']
@@ -18,12 +18,13 @@ export async function ensureWellnessLog(date, defaults = {}) {
   const now = nowISO()
   await run(
     `INSERT OR IGNORE INTO wellness_logs (
-      log_date, water_goal, sleep_goal, meditation_goal, breathing_goal, meditation_minutes,
+      log_date, water_goal, sleep_goal, meditation_goal, breathing_goal, steps_goal, meditation_minutes,
       breathing_sessions, note, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 0, 0, '', ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, '', ?, ?)`,
     [
       date, Number(defaults.water_goal) || 8, Number(defaults.sleep_goal) || 8,
-      Number(defaults.meditation_goal) || 10, Number(defaults.breathing_goal) || 1, now, now
+      Number(defaults.meditation_goal) || 10, Number(defaults.breathing_goal) || 1,
+      Number(defaults.steps_goal) || 8000, now, now
     ]
   )
   return getWellnessLog(date)
@@ -58,6 +59,30 @@ export async function removeWaterLog(id) {
 export async function getWaterLogsInRange(startDate, endDate) {
   return query(
     'SELECT * FROM water_logs WHERE log_date >= ? AND log_date <= ? ORDER BY log_date ASC, id ASC',
+    [startDate, endDate]
+  )
+}
+
+export async function getStepLog(date) {
+  const rows = await query('SELECT * FROM step_logs WHERE log_date = ?', [date])
+  return rows[0] || null
+}
+
+export async function upsertStepLog(date, steps) {
+  const now = nowISO()
+  await run(
+    `INSERT INTO step_logs (log_date, steps, created_at, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(log_date) DO UPDATE SET
+       steps = excluded.steps, updated_at = excluded.updated_at`,
+    [date, Math.max(0, Math.round(Number(steps) || 0)), now, now]
+  )
+  return getStepLog(date)
+}
+
+export async function getStepLogsInRange(startDate, endDate) {
+  return query(
+    'SELECT * FROM step_logs WHERE log_date >= ? AND log_date <= ? ORDER BY log_date ASC',
     [startDate, endDate]
   )
 }

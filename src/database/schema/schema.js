@@ -1,5 +1,5 @@
-// SQLite schema. All persistent app data lives in these 23 tables.
-export const SCHEMA_VERSION = 2
+// SQLite schema. All persistent app data lives in these 24 tables.
+export const SCHEMA_VERSION = 3
 
 export const TABLE_NAMES = [
   'settings',
@@ -20,6 +20,7 @@ export const TABLE_NAMES = [
   'goal_milestones',
   'wellness_logs',
   'water_logs',
+  'step_logs',
   'sleep_logs',
   'achievements',
   'user_progress',
@@ -227,6 +228,7 @@ export const SCHEMA_STATEMENTS = [
     sleep_goal REAL NOT NULL DEFAULT 8,
     meditation_goal INTEGER NOT NULL DEFAULT 10,
     breathing_goal INTEGER NOT NULL DEFAULT 1,
+    steps_goal INTEGER NOT NULL DEFAULT 8000,
     meditation_minutes INTEGER NOT NULL DEFAULT 0,
     breathing_sessions INTEGER NOT NULL DEFAULT 0,
     note TEXT NOT NULL DEFAULT '',
@@ -238,6 +240,13 @@ export const SCHEMA_STATEMENTS = [
     log_date TEXT NOT NULL,
     amount_ml INTEGER NOT NULL DEFAULT 250,
     created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS step_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    log_date TEXT NOT NULL UNIQUE,
+    steps INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS sleep_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -308,6 +317,7 @@ export const INDEX_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_reading_logs_book ON reading_logs(book_id, log_date)`,
   `CREATE INDEX IF NOT EXISTS idx_goal_milestones_goal ON goal_milestones(goal_id, sort_order)`,
   `CREATE INDEX IF NOT EXISTS idx_water_logs_date ON water_logs(log_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_step_logs_date ON step_logs(log_date)`,
   `CREATE INDEX IF NOT EXISTS idx_sleep_logs_date ON sleep_logs(log_date)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_module ON notification_records(module, record_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_schedule ON notification_records(schedule_at)`,

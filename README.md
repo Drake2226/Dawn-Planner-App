@@ -45,7 +45,23 @@ Then add the platform permissions:
   Then run `npx cap sync ios` and rebuild the app. Without this key, Settings → Privacy & app lock shows that the build is missing the Face ID usage description. The Face ID setting for Dawn Planner itself is under Settings → Face ID & Passcode, not Settings → AutoFill & Passwords.
 - **Android:** the `@aparajita/capacitor-biometric-auth` plugin adds `USE_BIOMETRIC` to the merged manifest automatically. If you manage the manifest manually, declare `<uses-permission android:name="android.permission.USE_BIOMETRIC" />` in `android/app/src/main/AndroidManifest.xml`.
 
-Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.0.0` (compatible with Capacitor 6; later releases target Capacitor 7+). On the web the plugin is never loaded; WebAuthn is used instead.
+Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.0.0` (compatible with Capacitor 7; later releases target Capacitor 9+). On the web the plugin is never loaded; WebAuthn is used instead.
+
+The native apps use Capacitor 7. If your local `android/` or `ios/` folder was created with Capacitor 6, run `npx cap migrate` (or delete the folder and run `npx cap add` again), then run `npx cap sync`.
+
+### Phone steps (Apple Health / Health Connect)
+
+Wellness → Steps can copy today's step total from the phone with `@capgo/capacitor-health@7.2.15`. This works only in the native iOS and Android apps. The web app and installed PWA cannot read the phone's step counter, so they keep manual steps entry. In the native app, tap **Use phone steps** once and allow access. After that, the Wellness page syncs today's steps from the phone each time it opens. Tap **Turn off** to go back to manual entry.
+
+- **iOS:** in Xcode open the app target and add the HealthKit capability (Signing & Capabilities → + Capability → HealthKit). Add both keys to `ios/App/App/Info.plist`:
+  ```xml
+  <key>NSHealthShareUsageDescription</key>
+  <string>Read your step count to fill in your daily steps.</string>
+  <key>NSHealthUpdateUsageDescription</key>
+  <string>Dawn Planner only reads steps. HealthKit requires this text.</string>
+  ```
+- **Android:** the plugin declares the Health Connect step permissions. Health Connect is built in on Android 14+; on older phones install *Health Connect by Android* from the Play Store. The phone also needs a step source, such as Google Fit or Samsung Health, that writes steps to Health Connect. The plugin needs Android 8.0 (API 26) or newer with compileSdk 35 and Java 21.
+- **Both platforms:** the step total is the sum of today's step samples from the health store. If two health apps record the same walk, the total can be higher than the true count.
 
 ## Appearance
 

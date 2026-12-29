@@ -6,6 +6,7 @@ import { useUiStore } from 'src/stores/ui'
 import { XP_REWARDS } from 'src/utils/gamification'
 import { clamp } from 'src/utils/format'
 import { WATER_CUP_ML } from 'src/utils/constants'
+import { stepsToKm } from 'src/utils/steps'
 import { addDays, datesInRange, isValidISO, sleepDurationMinutes, todayISO } from 'src/utils/dates'
 import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
 
@@ -15,7 +16,8 @@ export const DEFAULT_WELLNESS_GOALS = {
   water_goal: 8,
   sleep_goal: 8,
   meditation_goal: 10,
-  breathing_goal: 1
+  breathing_goal: 1,
+  steps_goal: 8000
 }
 
 function uiRef() {
@@ -36,7 +38,8 @@ function normalizeGoals(input = {}) {
     water_goal: Math.round(clamp(Number(input.water_goal) || DEFAULT_WELLNESS_GOALS.water_goal, 1, 30)),
     sleep_goal: Math.round(clamp(Number(input.sleep_goal) || DEFAULT_WELLNESS_GOALS.sleep_goal, 3, 16) * 10) / 10,
     meditation_goal: Math.round(clamp(Number(input.meditation_goal) || DEFAULT_WELLNESS_GOALS.meditation_goal, 1, 240)),
-    breathing_goal: Math.round(clamp(Number(input.breathing_goal) || DEFAULT_WELLNESS_GOALS.breathing_goal, 1, 20))
+    breathing_goal: Math.round(clamp(Number(input.breathing_goal) || DEFAULT_WELLNESS_GOALS.breathing_goal, 1, 20)),
+    steps_goal: Math.round(clamp(Number(input.steps_goal) || DEFAULT_WELLNESS_GOALS.steps_goal, 100, 100000) / 100) * 100
   }
 }
 
@@ -55,20 +58,25 @@ export async function getWellnessDay(date = todayISO()) {
   if (!isValidISO(date)) throw new Error('Invalid wellness date.')
   const goals = await getWellnessGoals()
   const log = await wellnessRepo.ensureWellnessLog(date, goals)
-  const [waterLogs, sleep] = await Promise.all([
+  const [waterLogs, stepLog, sleep] = await Promise.all([
     wellnessRepo.getWaterLogsForDate(date),
+    wellnessRepo.getStepLog(date),
     wellnessRepo.getSleepLog(date)
   ])
+  const steps = Number(stepLog?.steps) || 0
   return {
     date,
     log,
     waterLogs,
     cups: waterLogs.length,
     waterMl: waterLogs.reduce((total, logItem) => total + (Number(logItem.amount_ml) || WATER_CUP_ML), 0),
+    steps,
+    stepsKm: stepsToKm(steps),
     waterGoal: Number(log.water_goal) || goals.water_goal,
     sleepGoal: Number(log.sleep_goal) || goals.sleep_goal,
     meditationGoal: Number(log.meditation_goal) || goals.meditation_goal,
     breathingGoal: Number(log.breathing_goal) || goals.breathing_goal,
+    stepsGoal: Number(log.steps_goal) || goals.steps_goal,
     sleep
   }
 }
@@ -100,6 +108,34 @@ export async function removeLastWaterCup(date = todayISO()) {
     uiRef().bump()
   }
   return Math.max(0, logs.length - 1)
+}
+
+export async function saveSteps(total, date = todayISO()) {
+  if (!isValidISO(date)) throw new Error('Invalid wellness date.')
+  const goals = await getWellnessGoals()
+  const log = await wellnessRepo.ensureWellnessLog(date, goals)
+  const before = await wellnessRepo.getStepLog(date)
+  const steps = Math.round(clamp(Number(total) || 0, 0, 200000))
+  await wellnessRepo.upsertStepLog(date, steps)
+  const target = Number(log.steps_goal) || goals.steps_goal
+  const beforeSteps = Number(before?.steps) || 0
+
+  if (steps >= target && beforeSteps < target) {
+    uiRef().notify('Steps goal reached! 👟', 'success', 2800)
+    if (settingsRef().gamification) {
+      await awardXp(XP_REWARDS.STEPS_GOAL)
+      await evaluateAchievements()
+    }
+  }
+  uiRef().bump()
+  return { steps, stepsKm: stepsToKm(steps) }
+}
+
+export async function clearSteps(date = todayISO()) {
+  if (!isValidISO(date)) throw new Error('Invalid wellness date.')
+  await wellnessRepo.upsertStepLog(date, 0)
+  uiRef().bump()
+  return 0
 }
 
 export async function saveSleepLog(date, form) {
@@ -159,9 +195,10 @@ export async function logBreathingSession(date = todayISO()) {
 export async function getWellnessTrend(days = 7, endDate = todayISO()) {
   const safeDays = Math.max(1, Math.min(90, Number(days) || 7))
   const startDate = addDays(endDate, -(safeDays - 1))
-  const [goals, waterLogs, sleepLogs, wellnessLogs] = await Promise.all([
+  const [goals, waterLogs, stepLogs, sleepLogs, wellnessLogs] = await Promise.all([
     getWellnessGoals(),
     wellnessRepo.getWaterLogsInRange(startDate, endDate),
+    wellnessRepo.getStepLogsInRange(startDate, endDate),
     wellnessRepo.getSleepLogsInRange(startDate, endDate),
     wellnessRepo.getWellnessLogsInRange(startDate, endDate)
   ])
@@ -171,6 +208,7 @@ export async function getWellnessTrend(days = 7, endDate = todayISO()) {
     waterByDate.set(log.log_date, (waterByDate.get(log.log_date) || 0) + 1)
   }
   const sleepByDate = new Map(sleepLogs.map(log => [log.log_date, log]))
+  const stepsByDate = new Map(stepLogs.map(log => [log.log_date, log]))
   const wellnessByDate = new Map(wellnessLogs.map(log => [log.log_date, log]))
 
   const dayRows = datesInRange(startDate, endDate).map(date => {
@@ -180,24 +218,39 @@ export async function getWellnessTrend(days = 7, endDate = todayISO()) {
     const waterGoal = Number(log?.water_goal) || goals.water_goal
     const sleepGoal = Number(log?.sleep_goal) || goals.sleep_goal
     const sleepMinutes = Number(sleep?.duration_minutes) || 0
+    const steps = Number(stepsByDate.get(date)?.steps) || 0
+    const stepsGoal = Number(log?.steps_goal) || goals.steps_goal
     return {
       date,
       cups,
       waterGoal,
       waterMet: cups >= waterGoal,
+      steps,
+      stepsKm: stepsToKm(steps),
+      stepsGoal,
+      stepsMet: steps >= stepsGoal,
       sleepMinutes,
       sleepGoal,
       sleepMet: sleepMinutes >= sleepGoal * 60,
       meditationMinutes: Number(log?.meditation_minutes) || 0,
       breathingSessions: Number(log?.breathing_sessions) || 0,
-      hasLog: Boolean(log || sleep || cups)
+      hasLog: Boolean(log || sleep || cups || steps)
     }
   })
 
   const trackedSleepDays = dayRows.filter(day => day.sleepMinutes > 0)
+  const trackedStepDays = dayRows.filter(day => day.steps > 0)
+  const avgSteps = trackedStepDays.length
+    ? Math.round(trackedStepDays.reduce((total, day) => total + day.steps, 0) / trackedStepDays.length)
+    : 0
   const totals = {
     cups: dayRows.reduce((total, day) => total + day.cups, 0),
     waterMetDays: dayRows.filter(day => day.waterMet).length,
+    steps: dayRows.reduce((total, day) => total + day.steps, 0),
+    stepsKm: stepsToKm(dayRows.reduce((total, day) => total + day.steps, 0)),
+    avgSteps,
+    avgStepsKm: stepsToKm(avgSteps),
+    stepsMetDays: dayRows.filter(day => day.stepsMet).length,
     avgSleepMinutes: trackedSleepDays.length
       ? Math.round(trackedSleepDays.reduce((total, day) => total + day.sleepMinutes, 0) / trackedSleepDays.length)
       : 0,

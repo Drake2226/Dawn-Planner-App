@@ -23,6 +23,27 @@ export const migrations = [
       )`,
       `CREATE INDEX IF NOT EXISTS idx_cycle_logs_date ON cycle_logs(log_date)`
     ]
+  },
+  {
+    version: 3,
+    name: 'step_tracking',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS step_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        log_date TEXT NOT NULL UNIQUE,
+        steps INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_step_logs_date ON step_logs(log_date)`
+    ],
+    async run() {
+      // Fresh installs get the column from the schema. Older installs add it here.
+      const columns = await query('PRAGMA table_info("wellness_logs")')
+      if (!columns.some(column => column.name === 'steps_goal')) {
+        await execute('ALTER TABLE wellness_logs ADD COLUMN steps_goal INTEGER NOT NULL DEFAULT 8000')
+      }
+    }
   }
 ]
 
@@ -45,6 +66,7 @@ export async function runMigrations() {
     for (const statement of migration.statements) {
       await execute(statement)
     }
+    if (typeof migration.run === 'function') await migration.run()
     await execute(`PRAGMA user_version = ${migration.version}`)
     current = migration.version
     applied.push(migration.version)

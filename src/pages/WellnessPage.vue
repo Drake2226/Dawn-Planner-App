@@ -36,13 +36,17 @@
               <div class="grow">
                 <p class="eyebrow">Today's balance</p>
                 <h2 class="hero-heading">{{ scoreMessage }}</h2>
-                <p class="hero-sub">{{ completedHabits }} of 4 daily wellness goals met</p>
+                <p class="hero-sub">{{ completedHabits }} of 5 daily wellness goals met</p>
               </div>
             </div>
             <div class="hero-stats">
               <div class="hero-stat">
                 <strong>{{ day.cups }}</strong>
                 <span>cups of water</span>
+              </div>
+              <div class="hero-stat">
+                <strong>{{ stepsKmLabel(day.steps) }}</strong>
+                <span>steps walked</span>
               </div>
               <div class="hero-stat">
                 <strong>{{ sleepHoursLabel }}</strong>
@@ -89,6 +93,61 @@
                 <Plus :size="15" /> Add a cup ({{ WATER_CUP_ML }} ml)
               </button>
             </div>
+          </ClayCard>
+
+          <!-- Steps -->
+          <ClayCard padding="md" class="steps-card">
+            <div class="wellness-head">
+              <span class="wellness-icon" style="background: var(--mint); color: var(--tone-ink)">
+                <Footprints :size="21" />
+              </span>
+              <div class="grow">
+                <p class="wellness-title">Steps</p>
+                <p class="wellness-sub">
+                  {{ number(day.steps) }} steps · {{ stepsKmLabel(day.steps) }} · goal {{ number(day.stepsGoal) }}
+                </p>
+              </div>
+              <ProgressRing :value="stepsPercent" :size="56" :stroke="6" color="#9BD3B4" :aria-label="`Steps goal ${stepsPercent}% complete`">
+                <span class="mini-ring-text">{{ stepsPercent }}%</span>
+              </ProgressRing>
+            </div>
+
+            <ProgressBar
+              :value="stepsPercent"
+              :height="8"
+              color="#9BD3B4"
+              aria-label="Steps goal progress"
+              style="margin-top: 14px"
+            />
+
+            <div class="water-actions" style="margin-top: 12px">
+              <template v-if="phoneSteps.enabled">
+                <button type="button" class="btn btn-soft btn-sm" :disabled="phoneSteps.busy" @click="turnOffPhoneSteps">
+                  <Smartphone :size="15" /> Turn off
+                </button>
+                <button type="button" class="btn btn-primary btn-sm grow" :disabled="phoneSteps.busy" @click="syncPhoneNow">
+                  <RefreshCw :size="15" :class="{ spin: phoneSteps.busy }" /> Sync now
+                </button>
+              </template>
+              <template v-else>
+                <button type="button" class="btn btn-soft btn-sm" :disabled="!day.steps" @click="removeSteps">
+                  <Minus :size="15" /> Clear
+                </button>
+                <button type="button" class="btn btn-primary btn-sm grow" @click="openStepsSheet">
+                  <Plus :size="15" /> Log steps
+                </button>
+              </template>
+            </div>
+
+            <div v-if="phoneSteps.supported && !phoneSteps.enabled" class="steps-phone">
+              <button type="button" class="btn btn-soft btn-sm" :disabled="phoneSteps.busy" @click="enablePhoneSteps">
+                <Smartphone :size="14" /> Use phone steps
+              </button>
+              <span class="tiny">From Apple Health or Health Connect</span>
+            </div>
+            <p v-else-if="phoneSteps.enabled" class="tiny steps-phone">
+              Synced from your phone's health data.
+            </p>
           </ClayCard>
 
           <!-- Sleep -->
@@ -275,7 +334,23 @@
             />
           </ClayCard>
 
+          <ClayCard padding="md">
+            <div class="section-head" style="margin: 0 0 6px">
+              <h2 class="section-title">Steps · last 14 days</h2>
+              <span class="tiny">{{ trend?.totals.stepsMetDays || 0 }} goal days</span>
+            </div>
+            <ClayChart
+              v-if="stepsChartData"
+              type="bar"
+              :data="stepsChartData"
+              :height="190"
+              aria-label="Steps over the last fourteen days"
+            />
+          </ClayCard>
+
           <div class="stat-grid">
+            <StatTile label="Avg steps" :value="avgStepsLabel" :icon="Footprints" icon-bg="var(--mint)" :hint="avgStepsKmLabel" />
+            <StatTile label="Step goal days" :value="trend?.totals.stepsMetDays || 0" :icon="Target" icon-bg="var(--mint)" :hint="`of ${trend?.days.length || 14} days`" />
             <StatTile label="Avg sleep" :value="avgSleepLabel" :icon="Bed" icon-bg="var(--lavender)" />
             <StatTile label="Water goal days" :value="trend?.totals.waterMetDays || 0" :icon="Droplets" icon-bg="var(--sky)" :hint="`of ${trend?.days.length || 14} days`" />
             <StatTile label="Mindful minutes" :value="trend?.totals.meditationMinutes || 0" :icon="Brain" icon-bg="var(--butter)" />
@@ -292,6 +367,9 @@
                 </span>
                 <span class="trend-metric" :class="{ 'is-met': row.waterMet }">
                   <Droplets :size="13" /> {{ row.cups }}/{{ row.waterGoal }}
+                </span>
+                <span class="trend-metric" :class="{ 'is-met': row.stepsMet }">
+                  <Footprints :size="13" /> {{ compactSteps(row.steps) }}
                 </span>
                 <span class="trend-metric" :class="{ 'is-met': row.sleepMet }">
                   <Bed :size="13" /> {{ row.sleepMinutes ? formatDuration(row.sleepMinutes) : '—' }}
@@ -329,6 +407,12 @@
                 <label class="field">
                   <span class="field-label">Breathing sessions</span>
                   <input v-model.number="goalsForm.breathing_goal" class="field-input" type="number" min="1" max="20" inputmode="numeric" />
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span class="field-label">Steps (daily)</span>
+                  <input v-model.number="goalsForm.steps_goal" class="field-input" type="number" min="100" max="100000" step="500" inputmode="numeric" />
                 </label>
               </div>
             </form>
@@ -408,6 +492,42 @@
       <template #footer>
         <button type="button" class="btn btn-ghost" @click="meditationOpen = false">Cancel</button>
         <button type="submit" class="btn btn-primary" form="meditation-form" :disabled="saving">Save session</button>
+      </template>
+    </ClaySheet>
+
+    <!-- Steps sheet -->
+    <ClaySheet v-model="stepsOpen" title="Log steps" :subtitle="formatLongDate(selectedDate)">
+      <form id="steps-form" novalidate @submit.prevent="saveStepsForm">
+        <label class="field">
+          <span class="field-label">Steps for the day</span>
+          <input v-model.number="stepsForm.steps" class="field-input" type="number" min="0" max="200000" inputmode="numeric" />
+        </label>
+        <p class="tiny" style="margin: -6px 0 10px 4px">≈ {{ stepsKmLabel(stepsForm.steps) }}</p>
+        <div class="wrap" style="gap: 8px">
+          <button
+            v-for="value in STEP_ADD_OPTIONS"
+            :key="value"
+            type="button"
+            class="chip"
+            @click="stepsForm.steps = Number(stepsForm.steps || 0) + value"
+          >
+            +{{ number(value) }}
+          </button>
+        </div>
+        <p class="form-note" style="margin-top: 14px">
+          <Info :size="16" style="flex-shrink: 0; margin-top: 1px" />
+          <span>
+            1 km is about {{ number(STEPS_PER_KM) }} steps. Tap a chip to add to today's total.
+            <template v-if="!phoneSteps.supported">
+              Phone step counting works in the Dawn Planner phone app only.
+            </template>
+          </span>
+        </p>
+      </form>
+
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="stepsOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary" form="steps-form" :disabled="saving">Save steps</button>
       </template>
     </ClaySheet>
 
@@ -524,8 +644,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import {
-  ChevronLeft, ChevronRight, Droplets, Bed, Brain, Wind, Plus, Minus, GlassWater, Star,
-  Target, LoaderCircle, Droplet, Settings2, Info, Trash2
+  ChevronLeft, ChevronRight, Droplets, Footprints, Bed, Brain, Wind, Plus, Minus, GlassWater, Star,
+  Target, LoaderCircle, Droplet, Settings2, Info, Trash2, Smartphone, RefreshCw
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -540,17 +660,21 @@ import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
 import {
-  WATER_CUP_ML, CYCLE_FLOW_OPTIONS, PERIOD_SYMPTOMS, CYCLE_SYMPTOM_MAP, DEFAULT_CYCLE_SETTINGS
+  WATER_CUP_ML, STEPS_PER_KM, CYCLE_FLOW_OPTIONS, PERIOD_SYMPTOMS, CYCLE_SYMPTOM_MAP, DEFAULT_CYCLE_SETTINGS
 } from 'src/utils/constants'
+import { formatStepsKm } from 'src/utils/steps'
 import { addDays, diffDays, monthKey, todayISO } from 'src/utils/dates'
 import {
-  getWellnessDay, addWaterCup, removeLastWaterCup, saveSleepLog, logMeditation,
+  getWellnessDay, addWaterCup, removeLastWaterCup, saveSteps, clearSteps, saveSleepLog, logMeditation,
   logBreathingSession, getWellnessTrend, getWellnessGoals, saveWellnessGoals
 } from 'src/services/WellnessService'
 import {
   getCycleOverview, getCycleDay, saveCycleDay as saveCycleDayEntry, clearCycleDay,
   saveCycleSettings, formatCycleLogSummary
 } from 'src/services/CycleService'
+import {
+  phoneStepsSupported, isPhoneStepsEnabled, setPhoneStepsEnabled, getPhoneStepsStatus, syncPhoneSteps
+} from 'src/services/HealthStepsService'
 
 const ui = useUiStore()
 const settings = useSettingsStore()
@@ -570,26 +694,35 @@ const loading = ref(true)
 const loaded = ref(false)
 const saving = ref(false)
 const selectedDate = ref(todayISO())
+const STEP_ADD_OPTIONS = [500, 1000, 2500]
+
 const day = ref({
   cups: 0,
   waterMl: 0,
+  steps: 0,
+  stepsKm: 0,
   waterGoal: 8,
   sleepGoal: 8,
   meditationGoal: 10,
   breathingGoal: 1,
+  stepsGoal: 8000,
   log: null,
   sleep: null
 })
 const trend = ref(null)
-const wellnessGoals = ref({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1 })
+const wellnessGoals = ref({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1, steps_goal: 8000 })
 
 const sleepOpen = ref(false)
 const sleepForm = reactive({ bedtime: '22:30', wake_time: '06:30', quality: 3, note: '' })
 
+const stepsOpen = ref(false)
+const stepsForm = reactive({ steps: 0 })
+const phoneSteps = reactive({ supported: false, enabled: false, available: false, busy: false, message: '' })
+
 const meditationOpen = ref(false)
 const meditationForm = reactive({ minutes: 10 })
 
-const goalsForm = reactive({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1 })
+const goalsForm = reactive({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1, steps_goal: 8000 })
 
 const emptyCycleOverview = {
   episodes: [],
@@ -620,6 +753,11 @@ const waterPercent = computed(() => {
   return Math.min(100, Math.round((Number(day.value.cups) || 0) / goal * 100))
 })
 
+const stepsPercent = computed(() => {
+  const goal = Number(day.value.stepsGoal) || 8000
+  return Math.min(100, Math.round((Number(day.value.steps) || 0) / goal * 100))
+})
+
 const meditationPercent = computed(() => {
   const goal = Number(day.value.meditationGoal) || 10
   return Math.min(100, Math.round((Number(day.value.log?.meditation_minutes) || 0) / goal * 100))
@@ -637,11 +775,11 @@ const sleepPercent = computed(() => {
 })
 
 const score = computed(() => {
-  return Math.round((waterPercent.value + sleepPercent.value + meditationPercent.value + breathingPercent.value) / 4)
+  return Math.round((waterPercent.value + stepsPercent.value + sleepPercent.value + meditationPercent.value + breathingPercent.value) / 5)
 })
 
 const completedHabits = computed(() => {
-  return [waterPercent.value, sleepPercent.value, meditationPercent.value, breathingPercent.value]
+  return [waterPercent.value, stepsPercent.value, sleepPercent.value, meditationPercent.value, breathingPercent.value]
     .filter(value => value >= 100).length
 })
 
@@ -677,6 +815,37 @@ const waterChartData = computed(() => {
     ]
   }
 })
+
+const stepsChartData = computed(() => {
+  if (!trend.value?.days?.length) return null
+  return {
+    labels: trend.value.days.map(row => shortWeekday(row.date)),
+    datasets: [
+      {
+        label: 'Steps',
+        data: trend.value.days.map(row => row.steps),
+        backgroundColor: '#C9EBD9',
+        borderRadius: 8,
+        maxBarThickness: 18
+      }
+    ]
+  }
+})
+
+const avgStepsLabel = computed(() => number(Number(trend.value?.totals.avgSteps) || 0))
+const avgStepsKmLabel = computed(() => stepsKmLabel(Number(trend.value?.totals.avgSteps) || 0))
+
+function stepsKmLabel(steps) {
+  const value = Number(steps) || 0
+  return value > 0 ? formatStepsKm(value, 2) : '0 km'
+}
+
+function compactSteps(steps) {
+  const value = Number(steps) || 0
+  if (!value) return '—'
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`
+  return String(value)
+}
 
 const recentDays = computed(() => [...(trend.value?.days || [])].reverse().slice(0, 7))
 
@@ -771,6 +940,112 @@ async function removeWater() {
     await load()
   } catch (err) {
     ui.notify(err?.message || 'Could not remove water.', 'error')
+  }
+}
+
+function openStepsSheet() {
+  stepsForm.steps = Number(day.value.steps) || 0
+  stepsOpen.value = true
+}
+
+async function saveStepsForm() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await saveSteps(stepsForm.steps, selectedDate.value)
+    stepsOpen.value = false
+    await load()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not save steps.', 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeSteps() {
+  try {
+    await clearSteps(selectedDate.value)
+    await load()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not clear steps.', 'error')
+  }
+}
+
+async function loadPhoneStepsState() {
+  phoneSteps.supported = phoneStepsSupported()
+  if (!phoneSteps.supported) return
+  phoneSteps.enabled = await isPhoneStepsEnabled()
+  const status = await getPhoneStepsStatus()
+  phoneSteps.available = status.available
+  phoneSteps.message = status.message
+}
+
+async function disablePhoneSteps(message = '') {
+  phoneSteps.enabled = false
+  await setPhoneStepsEnabled(false)
+  if (message) ui.notify(message, 'error', 3400)
+}
+
+async function enablePhoneSteps() {
+  if (phoneSteps.busy) return
+  phoneSteps.busy = true
+  try {
+    const status = await getPhoneStepsStatus()
+    phoneSteps.available = status.available
+    phoneSteps.message = status.message
+    if (!status.available) {
+      ui.notify(status.message || 'Health data is not available on this device.', 'error', 3400)
+      return
+    }
+    const result = await syncPhoneSteps({ request: true })
+    if (!result.ok) {
+      ui.notify(result.message || 'Could not connect phone steps.', 'error', 3400)
+      return
+    }
+    phoneSteps.enabled = true
+    await setPhoneStepsEnabled(true)
+    ui.notify('Phone steps are on', 'success')
+  } finally {
+    phoneSteps.busy = false
+  }
+}
+
+async function turnOffPhoneSteps() {
+  if (phoneSteps.busy) return
+  phoneSteps.enabled = false
+  await setPhoneStepsEnabled(false)
+  ui.notify('Phone steps are off', 'info')
+}
+
+async function syncPhoneNow() {
+  if (phoneSteps.busy) return
+  phoneSteps.busy = true
+  try {
+    const result = await syncPhoneSteps()
+    if (!result.ok) {
+      if (result.reason === 'permission') {
+        await disablePhoneSteps(result.message)
+      } else {
+        ui.notify(result.message || 'Could not read phone steps.', 'error', 3400)
+      }
+      return
+    }
+    ui.notify(result.changed ? `Phone steps updated · ${number(result.steps)}` : 'Steps are up to date', 'success')
+  } finally {
+    phoneSteps.busy = false
+  }
+}
+
+async function syncPhoneStepsIfOn() {
+  if (!phoneSteps.enabled || !isToday.value || phoneSteps.busy) return
+  phoneSteps.busy = true
+  try {
+    const result = await syncPhoneSteps()
+    if (!result.ok && result.reason === 'permission') {
+      await disablePhoneSteps(result.message)
+    }
+  } finally {
+    phoneSteps.busy = false
   }
 }
 
@@ -974,6 +1249,7 @@ async function load() {
     Object.assign(goalsForm, goals)
     loaded.value = true
     await loadCycle()
+    await syncPhoneStepsIfOn()
   } catch (err) {
     ui.notify(err?.message || 'Could not load wellness data.', 'error')
   } finally {
@@ -981,7 +1257,10 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await loadPhoneStepsState()
+  await load()
+})
 watch(selectedDate, load)
 watch(() => ui.tick, load)
 watch(isFemale, value => {
@@ -1061,8 +1340,8 @@ watch(isFemale, value => {
 .hero-stats {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 8px;
   margin-top: 16px;
   padding-top: 13px;
   border-top: 1px solid rgba(169, 120, 98, 0.18);
@@ -1152,6 +1431,18 @@ watch(isFemale, value => {
   gap: 8px;
 }
 
+.steps-phone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.steps-phone .tiny {
+  color: var(--text-faint);
+}
+
 .sleep-summary {
   display: flex;
   align-items: center;
@@ -1207,8 +1498,9 @@ watch(isFemale, value => {
 
 .trend-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 7px 0;
   border-bottom: 1px solid var(--border-soft);
 }

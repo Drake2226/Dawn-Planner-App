@@ -10,6 +10,7 @@ export const XP_REWARDS = {
   MEDITATION: 10,
   BREATHING: 5,
   WATER_GOAL: 10,
+  STEPS_GOAL: 10,
   DAILY_BONUS: 25
 }
 

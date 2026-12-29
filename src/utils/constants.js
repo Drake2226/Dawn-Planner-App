@@ -119,6 +119,7 @@ export const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thurs
 export const CURRENCY_CODES = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'SGD', 'INR', 'AED', 'NZD', 'HKD']
 
 export const WATER_CUP_ML = 250
+export const STEPS_PER_KM = 1312
 export const PAGE_SIZE = 20
 
 export const CYCLE_FLOW_OPTIONS = [
