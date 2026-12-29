@@ -165,28 +165,25 @@
           ></button>
         </div>
 
+        <div class="divider" style="margin: 10px 0 6px"></div>
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-title">Unlock with {{ biometric.label }}</span>
+            <span class="tiny">{{ biometricNote }}</span>
+          </div>
+          <button
+            type="button"
+            class="switch"
+            role="switch"
+            :aria-checked="Boolean(settings.lock.biometric)"
+            :aria-label="`Toggle unlock with ${biometric.label}`"
+            :disabled="biometricDisabled"
+            @click="toggleBiometric"
+          ></button>
+        </div>
+
         <template v-if="settings.lock.enabled">
           <div class="divider" style="margin: 10px 0 6px"></div>
-          <div v-if="biometric.available" class="switch-row">
-            <div class="switch-copy">
-              <span class="switch-title">Unlock with {{ biometric.label }}</span>
-              <span class="tiny">
-                {{ biometric.kind === 'web'
-                  ? `Use this device's screen lock (face, fingerprint or PIN). Your planner PIN always works as a backup.`
-                  : `Skip typing your PIN when ${biometric.label} is available. Your PIN always works as a backup.` }}
-              </span>
-            </div>
-            <button
-              type="button"
-              class="switch"
-              role="switch"
-              :aria-checked="Boolean(settings.lock.biometric)"
-              :aria-label="`Toggle unlock with ${biometric.label}`"
-              :disabled="biometric.busy"
-              @click="toggleBiometric"
-            ></button>
-          </div>
-          <div v-if="biometric.available" class="divider" style="margin: 10px 0 6px"></div>
           <div class="switch-row">
             <div class="switch-copy">
               <span class="switch-title">Lock when leaving the app</span>
@@ -532,7 +529,24 @@ const biometric = reactive({
   available: false,
   busy: false,
   kind: 'biometric',
-  label: 'Biometrics'
+  label: 'Biometrics',
+  reason: '',
+  message: ''
+})
+
+const biometricDisabled = computed(() => (
+  biometric.busy || !settings.lock.enabled || !biometric.available
+))
+
+const biometricNote = computed(() => {
+  if (!settings.lock.enabled) return 'Turn on App lock and set a passcode first.'
+  if (!biometric.available) {
+    return biometric.message || 'Biometric unlock is not available on this device.'
+  }
+  if (biometric.kind === 'web') {
+    return `Use this device's screen lock (face, fingerprint or PIN). Your planner PIN always works as a backup.`
+  }
+  return `Skip typing your PIN when ${biometric.label} is available. Your PIN always works as a backup.`
 })
 
 const profileInitial = computed(() => {
@@ -580,8 +594,12 @@ async function refreshBiometricAvailability() {
     biometric.available = Boolean(info.available)
     biometric.kind = info.kind || 'biometric'
     biometric.label = info.label || 'Biometrics'
+    biometric.reason = info.reason || ''
+    biometric.message = info.message || ''
   } catch {
     biometric.available = false
+    biometric.reason = 'unavailable'
+    biometric.message = 'Could not check biometric unlock on this device.'
   }
 }
 

@@ -66,6 +66,55 @@ const NATIVE_UNAVAILABLE = [
   'passcodeNotSet'
 ]
 
+export function isMissingFaceIdUsage(reason) {
+  return /NSFaceIDUsageDescription/i.test(String(reason || ''))
+}
+
+// Explains why native biometrics cannot be used right now, using the code and
+// reason returned by checkBiometry() or thrown by the plugin.
+export function nativeBiometricUnavailableError(code, { platform = '', label = 'Biometrics', reason = '' } = {}) {
+  const value = String(code || '')
+  const name = label || 'Biometrics'
+  if (isMissingFaceIdUsage(reason)) {
+    return {
+      reason: 'missingUsageDescription',
+      message: 'This iOS build is missing the Face ID usage description. Add NSFaceIDUsageDescription to Info.plist and rebuild the app.'
+    }
+  }
+  if (value === 'biometryNotEnrolled') {
+    return {
+      reason: 'notEnrolled',
+      message: platform === 'ios'
+        ? `${name} is not set up on this device. Turn it on in Settings → Face ID & Passcode.`
+        : 'No fingerprint or face is set up on this device. Add one in device settings.'
+    }
+  }
+  if (value === 'passcodeNotSet' || value === 'noDeviceCredential') {
+    return {
+      reason: 'noPasscode',
+      message: platform === 'ios'
+        ? 'No device passcode is set. Set one in Settings → Face ID & Passcode.'
+        : 'No device screen lock is set. Set a PIN, pattern or password first.'
+    }
+  }
+  if (value === 'biometryLockout') {
+    return {
+      reason: 'lockedOut',
+      message: `${name} is temporarily locked. Unlock your device with its passcode, then try again.`
+    }
+  }
+  if (value === 'biometryNotAvailable') {
+    return {
+      reason: 'notAvailable',
+      message: `${name} is not available on this device.`
+    }
+  }
+  return {
+    reason: 'unavailable',
+    message: 'Biometric unlock is not available on this device.'
+  }
+}
+
 export function nativeBiometricEnrollError(code) {
   const value = String(code || '')
   if (isBiometricCancel(value)) return 'Biometric setup was cancelled.'

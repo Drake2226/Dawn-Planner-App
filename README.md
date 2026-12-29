@@ -40,6 +40,7 @@ Then add the platform permissions:
   <key>NSFaceIDUsageDescription</key>
   <string>Use Face ID to unlock Dawn Planner.</string>
   ```
+  Then run `npx cap sync ios` and rebuild the app. Without this key, Settings → Privacy & app lock shows that the build is missing the Face ID usage description. The Face ID setting for Dawn Planner itself is under Settings → Face ID & Passcode, not Settings → AutoFill & Passwords.
 - **Android:** the `@aparajita/capacitor-biometric-auth` plugin adds `USE_BIOMETRIC` to the merged manifest automatically. If you manage the manifest manually, declare `<uses-permission android:name="android.permission.USE_BIOMETRIC" />` in `android/app/src/main/AndroidManifest.xml`.
 
 Native biometrics are implemented with `@aparajita/capacitor-biometric-auth@9.0.0` (compatible with Capacitor 6; later releases target Capacitor 7+). On the web the plugin is never loaded; WebAuthn is used instead.

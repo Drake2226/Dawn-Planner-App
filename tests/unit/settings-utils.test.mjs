@@ -6,6 +6,7 @@ import {
   isBiometricCancel,
   nativeBiometricEnrollError,
   nativeBiometricKind,
+  nativeBiometricUnavailableError,
   nativeBiometricVerifyError,
   normalizeBiometricKind,
   webBiometricEnrollError,
@@ -89,6 +90,36 @@ test('nativeBiometricEnrollError maps plugin error codes', () => {
   }
   assert.match(nativeBiometricEnrollError('authenticationFailed'), /recognize/i)
   assert.match(nativeBiometricEnrollError(''), /Could not verify/i)
+})
+
+test('nativeBiometricUnavailableError explains unavailable biometry', () => {
+  const missing = nativeBiometricUnavailableError('biometryNotAvailable', {
+    platform: 'ios',
+    label: 'Face ID',
+    reason: 'The device supports Face ID, but NSFaceIDUsageDescription is not in Info.plist.'
+  })
+  assert.equal(missing.reason, 'missingUsageDescription')
+  assert.match(missing.message, /NSFaceIDUsageDescription/)
+  assert.match(missing.message, /Info\.plist/)
+
+  const notEnrolled = nativeBiometricUnavailableError('biometryNotEnrolled', { platform: 'ios', label: 'Face ID' })
+  assert.equal(notEnrolled.reason, 'notEnrolled')
+  assert.match(notEnrolled.message, /Face ID & Passcode/i)
+
+  const noPasscode = nativeBiometricUnavailableError('passcodeNotSet', { platform: 'ios', label: 'Face ID' })
+  assert.equal(noPasscode.reason, 'noPasscode')
+  assert.match(noPasscode.message, /device passcode/i)
+  assert.equal(nativeBiometricUnavailableError('noDeviceCredential').reason, 'noPasscode')
+
+  const locked = nativeBiometricUnavailableError('biometryLockout', { label: 'Face ID' })
+  assert.equal(locked.reason, 'lockedOut')
+  assert.match(locked.message, /temporarily locked/i)
+
+  const notAvailable = nativeBiometricUnavailableError('biometryNotAvailable', { platform: 'ios', label: 'Face ID' })
+  assert.equal(notAvailable.reason, 'notAvailable')
+  assert.match(notAvailable.message, /not available/i)
+
+  assert.equal(nativeBiometricUnavailableError('').reason, 'unavailable')
 })
 
 test('webBiometricEnrollError gives actionable messages', () => {

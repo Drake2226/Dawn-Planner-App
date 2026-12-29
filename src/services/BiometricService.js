@@ -5,6 +5,7 @@ import {
   isBiometricCancel,
   nativeBiometricEnrollError,
   nativeBiometricKind,
+  nativeBiometricUnavailableError,
   nativeBiometricVerifyError,
   webBiometricEnrollError,
   webBiometricLabel,
@@ -73,22 +74,43 @@ function webLabel() {
 
 export async function getBiometricAvailability() {
   if (typeof window === 'undefined') {
-    return { available: false, supported: false, label: 'Biometrics', kind: 'biometric' }
+    return {
+      available: false,
+      supported: false,
+      label: 'Biometrics',
+      kind: 'biometric',
+      reason: 'unavailable',
+      message: 'Biometric unlock is not available here.'
+    }
   }
   if (isNative()) {
+    const platform = Capacitor.getPlatform()
     try {
       const { BiometricAuth } = await nativeBiometric()
       const result = await BiometricAuth.checkBiometry()
-      const platform = Capacitor.getPlatform()
       const kind = nativeBiometricKind(result?.biometryType, result?.biometryTypes)
-      return {
-        available: Boolean(result?.isAvailable),
-        supported: Boolean(result?.isAvailable),
-        kind,
-        label: biometricLabel(kind, platform)
+      const label = biometricLabel(kind, platform)
+      if (result?.isAvailable) {
+        return { available: true, supported: true, kind, label, reason: '', message: '' }
       }
-    } catch {
-      return { available: false, supported: false, label: 'Biometrics', kind: 'biometric' }
+      // The plugin puts the failure code (and on iOS the Face ID usage
+      // description hint) in the result instead of throwing.
+      const code = result?.code || (result?.deviceIsSecure === false ? 'passcodeNotSet' : '')
+      const mapped = nativeBiometricUnavailableError(code, {
+        platform,
+        label,
+        reason: result?.reason
+      })
+      return { available: false, supported: false, kind, label, ...mapped }
+    } catch (error) {
+      const code = error?.code || error?.name || ''
+      const label = biometricLabel('biometric', platform)
+      const mapped = nativeBiometricUnavailableError(code, {
+        platform,
+        label,
+        reason: error?.message
+      })
+      return { available: false, supported: false, kind: 'biometric', label, ...mapped }
     }
   }
   const label = webLabel()
@@ -96,7 +118,17 @@ export async function getBiometricAvailability() {
   // isUserVerifyingPlatformAuthenticatorAvailable(). That check returns false
   // on some Android devices and installed PWAs even though the OS prompt works.
   const supported = webAvailable()
-  return { available: supported, supported, label, kind: 'web' }
+  if (!supported) {
+    return {
+      available: false,
+      supported: false,
+      label,
+      kind: 'web',
+      reason: 'unavailable',
+      message: 'Biometric unlock needs a secure HTTPS connection and a browser with WebAuthn support.'
+    }
+  }
+  return { available: true, supported: true, label, kind: 'web', reason: '', message: '' }
 }
 
 // Confirms the user's identity and returns the credential id to store for web
