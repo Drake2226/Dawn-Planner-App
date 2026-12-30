@@ -170,6 +170,28 @@ async function endGrace() {
   }
 }
 
+function refreshAfterResume() {
+  // iOS WKWebView can drop touch events after backgrounding; force a reflow.
+  try {
+    const el = document.documentElement
+    const prev = el.style.display
+    el.style.display = 'none'
+    // eslint-disable-next-line no-unused-expressions
+    el.offsetHeight
+    el.style.display = prev || ''
+  } catch {
+    // Ignore reflow errors.
+  }
+  // Remove any stuck body-pin class Quasar may have left behind.
+  try {
+    document.body.classList.remove('q-document--pin-body')
+    document.documentElement.classList.remove('q-document--pin-body')
+  } catch {
+    // Ignore.
+  }
+  window.scrollTo(0, 0)
+}
+
 function onVisibilityChange() {
   if (document.visibilityState === 'hidden') {
     wasHidden = true
@@ -187,6 +209,8 @@ function onVisibilityChange() {
         endGrace()
       }
     }
+    // Always refresh the view after returning to the foreground.
+    setTimeout(refreshAfterResume, 50)
   }
 }
 
@@ -217,6 +241,7 @@ onMounted(async () => {
             await endGrace()
           }
         }
+        setTimeout(refreshAfterResume, 50)
       })
     ])
     if (layoutUnmounted) {
