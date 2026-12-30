@@ -54,6 +54,14 @@
         />
       </label>
 
+      <p v-if="suggestion" class="form-note">
+        <Lightbulb :size="16" style="flex-shrink: 0; margin-top: 1px" />
+        <span>
+          Looks like <strong>{{ suggestion.category }}</strong> based on your note.
+          <button type="button" class="text-link" @click="applySuggestion">Use {{ suggestion.category }}</button>
+        </span>
+      </p>
+
       <template v-if="!isGenerated">
         <div class="switch-row">
           <div class="switch-copy">
@@ -95,11 +103,12 @@
 
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
-import { CircleAlert, ArrowDownLeft, ArrowUpRight, Repeat, LoaderCircle } from 'lucide-vue-next'
+import { CircleAlert, ArrowDownLeft, ArrowUpRight, Repeat, LoaderCircle, Lightbulb } from 'lucide-vue-next'
 import ClaySheet from 'src/components/ClaySheet.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
 import { todayISO } from 'src/utils/dates'
 import { useFormat } from 'src/composables/useFormat'
+import { suggestCategory } from 'src/utils/categorizer'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { saveTransaction } from 'src/services/FinanceService'
 
@@ -135,6 +144,22 @@ const currentCategories = computed(() => {
     ? [{ id: 'fallback-salary', name: 'Salary' }]
     : [{ id: 'fallback-food', name: 'Food' }]
 })
+
+const suggestion = computed(() => {
+  if (form.type !== 'expense' || isGenerated.value) return null
+  const note = String(form.note || '').trim()
+  if (note.length < 3) return null
+  const allowed = currentCategories.value.map(item => item.name)
+  const result = suggestCategory(note, { categories: allowed })
+  if (!result || result.needsConfirmation || result.confidence <= 0.6) return null
+  if (!allowed.includes(result.category) || result.category === form.category) return null
+  return result
+})
+
+function applySuggestion() {
+  if (!suggestion.value) return
+  form.category = suggestion.value.category
+}
 
 function blankForm() {
   return {

@@ -158,7 +158,7 @@ async function cancelRows(rows) {
 }
 
 // Removes any existing reminder for the same record, then schedules a new one.
-export async function scheduleNotification({ module, recordId = null, title, body = '', at, repeatRule = 'none' }) {
+export async function scheduleNotification({ module, recordId = null, title, body = '', at, repeatRule = 'none', requestPermission = true }) {
   await cancelRecord(module, recordId)
 
   const when = at instanceof Date ? at : parseLocalDateTime(at)
@@ -169,7 +169,7 @@ export async function scheduleNotification({ module, recordId = null, title, bod
 
   const settings = settingsRef()
   const allowed = moduleEnabled(settings, module)
-  const permitted = allowed ? await checkNotificationPermission(true) : false
+  const permitted = allowed ? await checkNotificationPermission(requestPermission) : false
 
   if (!allowed || !permitted) {
     // Keep a disabled record so the user can see and enable it later.

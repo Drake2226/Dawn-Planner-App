@@ -58,6 +58,7 @@ export function defaultSettings() {
     theme: 'system',
     textSize: 'default',
     currency: 'PHP',
+    location: { code: '0', label: 'Philippines' },
     locale: 'en-PH',
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
@@ -96,10 +97,16 @@ function normalize(raw) {
   lock.enabled = Boolean(lock.enabled)
   lock.biometric = Boolean(lock.biometric) && lock.enabled
   lock.biometricId = lock.biometric && typeof lock.biometricId === 'string' ? lock.biometricId : ''
+  const rawLocation = data.location && typeof data.location === 'object' ? data.location : null
+  const locationLabel = rawLocation ? String(rawLocation.label || '').trim().slice(0, 120) : ''
+  const location = locationLabel
+    ? { code: String(rawLocation.code ?? '0').trim().slice(0, 12) || '0', label: locationLabel }
+    : { ...defaults.location }
   return {
     ...defaults,
     ...data,
     sex,
+    location,
     theme: normalizeThemeMode(data.theme),
     textSize: normalizeTextSize(data.textSize),
     notifications: { ...defaults.notifications, ...(data.notifications || {}) },
@@ -134,6 +141,7 @@ export const useSettingsStore = defineStore('settings', {
         theme: this.theme,
         textSize: normalizeTextSize(this.textSize),
         currency: this.currency,
+        location: { ...this.location },
         locale: this.locale,
         dateFormat: this.dateFormat,
         timeFormat: this.timeFormat,

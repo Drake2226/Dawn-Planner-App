@@ -5,6 +5,7 @@ import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { processRecurringTransactions } from 'src/services/FinanceService'
 import { restoreWebReminders } from 'src/services/NotificationService'
+import { runBudgetAutomation } from 'src/services/BudgetAutomation'
 
 function errorMessage(error) {
   if (!error) return 'Unknown database error.'
@@ -42,6 +43,12 @@ export async function bootstrap(pinia) {
     ui.bootStep = 'Restoring your reminders…'
     ui.bootProgress = 92
     await restoreWebReminders()
+    // Local-only budget analysis: bill reminders and recommendations from recorded data.
+    try {
+      await runBudgetAutomation()
+    } catch (error) {
+      console.warn('[Dawn Planner] Budget automation skipped:', error)
+    }
     ui.bootStep = 'Ready'
     ui.bootProgress = 100
     ui.dbReady = true

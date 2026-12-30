@@ -203,7 +203,7 @@
           </button>
         </template>
 
-        <p class="form-note" style="margin-bottom: 0">
+        <p class="form-note" style="margin-top: 12px; margin-bottom: 0">
           <Lock :size="16" style="flex-shrink: 0; margin-top: 1px" />
           <span>Your PIN is hashed and stored only on this device. There is no cloud account and no recovery server.</span>
         </p>

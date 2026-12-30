@@ -1,5 +1,7 @@
-// SQLite schema. All persistent app data lives in these 24 tables.
-export const SCHEMA_VERSION = 3
+import { BUDGET_TABLE_NAMES } from './budgetSchema'
+
+// SQLite schema. All persistent app data lives in these tables.
+export const SCHEMA_VERSION = 4
 
 export const TABLE_NAMES = [
   'settings',
@@ -25,7 +27,8 @@ export const TABLE_NAMES = [
   'achievements',
   'user_progress',
   'notification_records',
-  'cycle_logs'
+  'cycle_logs',
+  ...BUDGET_TABLE_NAMES
 ]
 
 export const SCHEMA_STATEMENTS = [

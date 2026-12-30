@@ -1,5 +1,10 @@
-import { execute, query } from 'src/database/connection'
+import { execute, query, run } from 'src/database/connection'
 import { INDEX_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from 'src/database/schema/schema'
+import {
+  BUDGET_INDEX_STATEMENTS,
+  BUDGET_SCHEMA_STATEMENTS,
+  INTEGRATION_SEED_STATEMENTS
+} from 'src/database/schema/budgetSchema'
 
 // Each migration is applied once, in order, and the version is stored in PRAGMA user_version.
 export const migrations = [
@@ -42,6 +47,16 @@ export const migrations = [
       const columns = await query('PRAGMA table_info("wellness_logs")')
       if (!columns.some(column => column.name === 'steps_goal')) {
         await execute('ALTER TABLE wellness_logs ADD COLUMN steps_goal INTEGER NOT NULL DEFAULT 8000')
+      }
+    }
+  },
+  {
+    version: 4,
+    name: 'budget_intelligence',
+    statements: [...BUDGET_SCHEMA_STATEMENTS, ...BUDGET_INDEX_STATEMENTS],
+    async run() {
+      for (const item of INTEGRATION_SEED_STATEMENTS) {
+        await run(item.statement, item.values)
       }
     }
   }

@@ -1,4 +1,5 @@
 import { insert, query, run } from 'src/database/connection'
+import { INTEGRATION_SEED_STATEMENTS } from 'src/database/schema/budgetSchema'
 
 export const DEFAULT_CATEGORIES = {
   task: [
@@ -107,6 +108,10 @@ export async function seedDefaults() {
        VALUES (?, ?, ?, ?, ?, NULL, ?)`,
       [code, title, description, icon, xpReward, now]
     )
+  }
+
+  for (const item of INTEGRATION_SEED_STATEMENTS) {
+    await run(item.statement, item.values)
   }
 
   const progress = await query('SELECT id FROM user_progress WHERE id = 1')

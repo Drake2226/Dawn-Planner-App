@@ -8,6 +8,7 @@ import { roundMoney } from 'src/utils/format'
 import { advanceByRecurrence, isValidISO, todayISO } from 'src/utils/dates'
 import { budgetProgress, calculateFinanceSummary, expenseBreakdown, overallBudgetFrom } from 'src/utils/financeCalc'
 import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { queueBudgetAutomation } from 'src/services/BudgetAutomation'
 
 const RECURRENCES = ['none', 'daily', 'weekly', 'monthly']
 
@@ -96,6 +97,7 @@ export async function saveTransaction(form, { id = null } = {}) {
 
   uiRef().notify(existing ? 'Transaction updated' : type === 'income' ? 'Income recorded' : 'Expense recorded')
   uiRef().bump()
+  queueBudgetAutomation()
   return txId
 }
 
@@ -103,6 +105,7 @@ export async function deleteTransactionById(id) {
   await financeRepo.deleteTransaction(id)
   uiRef().notify('Transaction deleted', 'info')
   uiRef().bump()
+  queueBudgetAutomation()
 }
 
 export async function saveBudget(category, month, amount) {

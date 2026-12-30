@@ -92,6 +92,11 @@
         </div>
       </template>
 
+      <!-- INSIGHTS -->
+      <template v-if="activeTab === 'Insights'">
+        <BudgetInsights :month="selectedMonth" />
+      </template>
+
       <!-- TRANSACTIONS -->
       <template v-if="activeTab === 'Transactions'">
         <div class="transactions-section">
@@ -266,6 +271,7 @@ import EmptyState from 'src/components/EmptyState.vue'
 import ProgressBar from 'src/components/ProgressBar.vue'
 import ProgressRing from 'src/components/ProgressRing.vue'
 import TransactionSheet from 'src/components/TransactionSheet.vue'
+import BudgetInsights from 'src/components/BudgetInsights.vue'
 import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
@@ -281,7 +287,7 @@ const ui = useUiStore()
 const settings = useSettingsStore()
 const { money } = useFormat()
 
-const tabOptions = ['Overview', 'Transactions', 'Budgets', 'Savings']
+const tabOptions = ['Overview', 'Insights', 'Transactions', 'Budgets', 'Savings']
 const activeTab = ref('Overview')
 const selectedMonth = ref(todayISO().slice(0, 7))
 const loading = ref(true)
@@ -300,7 +306,7 @@ const editingTransaction = ref(null)
 const budgetSheetOpen = ref(false)
 const budgetSaving = ref(false)
 const budgetForm = reactive({ category: 'Food', amount: 0 })
-const budgetCategories = ref(['Overall', 'Food', 'Transport', 'Utilities', 'Entertainment', 'Health', 'Shopping', 'Other'])
+const budgetCategories = ref(['Overall', 'Food', 'Transport', 'Bills', 'Shopping', 'Health', 'Fun', 'Education', 'Other'])
 
 const savingsSheetOpen = ref(false)
 const savingsSaving = ref(false)
@@ -339,8 +345,8 @@ function goalPercent(goal) {
   return target > 0 ? Math.min(Math.round((current / target) * 100), 100) : 0
 }
 
-async function loadMonth() {
-  loading.value = true
+async function loadMonth({ silent = false } = {}) {
+  if (!silent) loading.value = true
   try {
     const data = await getMonthFinance(selectedMonth.value)
     transactions.value = data.transactions
@@ -351,15 +357,15 @@ async function loadMonth() {
     recurring.value = data.transactions.filter(tx => Number(tx.is_recurring) === 1 && tx.next_date)
     try {
       const expenseCategories = await listCategories('finance_expense')
-      budgetCategories.value = ['Overall', ...expenseCategories.map(c => c.name), 'Other']
+      budgetCategories.value = ['Overall', ...new Set(expenseCategories.map(c => c.name))]
     } catch {
       // keep defaults
     }
   } catch (err) {
     console.error('[Dawn Planner] Finance load failed:', err)
-    ui.notify(err?.message || 'Finance data could not be loaded.', 'error')
+    if (!silent) ui.notify(err?.message || 'Finance data could not be loaded.', 'error')
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -370,14 +376,14 @@ function openTransaction(tx = null) {
 
 async function onTransactionSaved() {
   transactionSheetOpen.value = false
-  await loadMonth()
+  await loadMonth({ silent: true })
 }
 
 async function deleteTransaction(id) {
   try {
     await deleteTransactionById(id)
     ui.notify('Transaction deleted', 'info')
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not delete transaction.', 'error')
   }
@@ -399,7 +405,7 @@ async function saveBudgetSheet() {
   try {
     await saveBudget(budgetForm.category, selectedMonth.value, budgetForm.amount)
     budgetSheetOpen.value = false
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not save budget.', 'error')
   } finally {
@@ -413,7 +419,7 @@ async function deleteBudget(category) {
   try {
     await deleteBudgetById(budget.id)
     ui.notify('Budget removed', 'info')
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not remove budget.', 'error')
   }
@@ -449,7 +455,7 @@ async function saveSavingsSheet() {
       { id: editingSavingsGoal.value?.id ?? null }
     )
     savingsSheetOpen.value = false
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not save savings goal.', 'error')
   } finally {
@@ -461,7 +467,7 @@ async function deleteSavingsGoal(id) {
   try {
     await deleteSavingsGoalById(id)
     ui.notify('Savings goal deleted', 'info')
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not delete savings goal.', 'error')
   }
@@ -471,16 +477,16 @@ async function addToSavings(id, delta) {
   try {
     await addToSavingsAmount(id, delta)
     ui.notify(`Added ${money(delta)}`, 'success')
-    await loadMonth()
+    await loadMonth({ silent: true })
   } catch (err) {
     ui.notify(err?.message || 'Could not add to savings.', 'error')
   }
 }
 
-watch(selectedMonth, loadMonth)
-watch(() => ui.tick, () => loadMonth())
+watch(selectedMonth, () => loadMonth())
+watch(() => ui.tick, () => loadMonth({ silent: true }))
 
-onMounted(loadMonth)
+onMounted(() => loadMonth())
 </script>
 
 <style scoped>
