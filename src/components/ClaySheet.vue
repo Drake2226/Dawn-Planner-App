@@ -17,7 +17,7 @@
           <X :size="18" />
         </button>
       </header>
-      <div class="sheet-body hide-scrollbar">
+      <div ref="bodyEl" class="sheet-body hide-scrollbar">
         <slot />
       </div>
       <footer v-if="$slots.footer" class="sheet-footer">
@@ -29,6 +29,7 @@
 
 <script setup>
 import { X } from 'lucide-vue-next'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -36,6 +37,42 @@ const props = defineProps({
   subtitle: { type: String, default: '' }
 })
 const emit = defineEmits(['update:modelValue', 'close'])
+
+const bodyEl = ref(null)
+
+function onFocusIn(event) {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  // On iOS the soft keyboard scrolls the wrong container (the pinned body)
+  // when a field is focused inside a bottom sheet. Re-anchor the scroll to
+  // the sheet body and reset the page scroll so only the sheet moves.
+  requestAnimationFrame(() => {
+    try {
+      target.scrollIntoView({ block: 'nearest', behavior: 'auto' })
+    } catch {
+      // ignore
+    }
+    // Only iOS pins the body in place and scrolls the visual viewport,
+    // so resetting the page scroll is only safe (and useful) there.
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    if (isIOS) {
+      try {
+        window.scrollTo(0, 0)
+      } catch {
+        // ignore
+      }
+    }
+  })
+}
+
+onMounted(() => {
+  bodyEl.value?.addEventListener('focusin', onFocusIn)
+})
+
+onBeforeUnmount(() => {
+  bodyEl.value?.removeEventListener('focusin', onFocusIn)
+})
 
 function onUpdate(value) {
   emit('update:modelValue', value)

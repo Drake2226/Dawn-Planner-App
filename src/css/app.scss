@@ -1397,6 +1397,16 @@ body.body--dark .bottom-nav {
   box-sizing: border-box;
 }
 
+/* Quasar gives .q-dialog__inner > div overflow:auto. On iOS that makes the
+   clay sheet itself a scroll container, so typing in a field scrolls the
+   whole sheet and the scroll direction flips. Pin the outer container and
+   let only .sheet-body scroll. */
+.q-dialog__inner--bottom > .clay-sheet {
+  overflow: hidden !important;
+  max-height: min(92dvh, var(--q-dialog-viewport-height, 92dvh)) !important;
+  overscroll-behavior: contain;
+}
+
 body.body--dark .clay-sheet {
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.06);
 }
@@ -1438,6 +1448,8 @@ body.body--dark .clay-sheet {
   padding: 6px 18px 18px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   flex: 1;
   min-height: 0;
 }
