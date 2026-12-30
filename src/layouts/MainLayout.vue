@@ -58,6 +58,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
+import { Preferences } from '@capacitor/preferences'
 import { Plus, Database, RotateCw } from 'lucide-vue-next'
 import LoadingScreen from 'src/components/LoadingScreen.vue'
 import BottomNav from 'src/components/BottomNav.vue'
@@ -109,32 +110,63 @@ async function retry() {
   }
 }
 
+const GRACE_KEY = 'lockGraceStartedAt'
+const GRACE_MS = 30000
+
 let nativeListeners = []
 let layoutUnmounted = false
 let wasHidden = false
 let away = false
 let graceTimer = null
-const GRACE_MS = 30000
 
-function startGrace() {
-  if (!(settings.lock.enabled && settings.lock.lockOnResume)) return
-  if (ui.locked) return
-  if (!ui.lockStartedAt) ui.lockStartedAt = Date.now()
-  ui.sessionExpired = false
-  away = true
-  clearTimeout(graceTimer)
-  graceTimer = setTimeout(() => {
-    if (away && !ui.locked) ui.lock()
-  }, GRACE_MS)
+async function readGraceStart() {
+  try {
+    const { value } = await Preferences.get({ key: GRACE_KEY })
+    const n = Number(value)
+    return Number.isFinite(n) && n > 0 ? n : 0
+  } catch {
+    return 0
+  }
 }
 
-function cancelGrace() {
+async function writeGraceStart(ts) {
+  try {
+    if (ts) await Preferences.set({ key: GRACE_KEY, value: String(ts) })
+    else await Preferences.remove({ key: GRACE_KEY })
+  } catch {
+    // Ignore storage errors; in-memory state still works.
+  }
+}
+
+function armTimer(graceStart) {
+  clearTimeout(graceTimer)
+  const remaining = Math.max(0, GRACE_MS - (Date.now() - graceStart))
+  graceTimer = setTimeout(() => {
+    if (away && !ui.locked) ui.lock()
+  }, remaining)
+}
+
+async function beginGrace() {
+  if (!(settings.lock.enabled && settings.lock.lockOnResume)) return
+  if (ui.locked) return
+  if (ui.lockStartedAt) return
+  const graceStart = Date.now()
+  ui.lockStartedAt = graceStart
+  ui.sessionExpired = false
+  away = true
+  await writeGraceStart(graceStart)
+  armTimer(graceStart)
+}
+
+async function endGrace() {
   clearTimeout(graceTimer)
   graceTimer = null
   away = false
   if (!ui.locked) {
     ui.lockStartedAt = 0
     ui.sessionExpired = false
+    await writeGraceStart(0)
+    ui.bump()
   }
 }
 
@@ -142,13 +174,18 @@ function onVisibilityChange() {
   if (document.visibilityState === 'hidden') {
     wasHidden = true
     away = true
-    startGrace()
+    beginGrace()
   } else if (wasHidden) {
     wasHidden = false
     away = false
     if (!ui.locked) {
-      cancelGrace()
-      ui.bump()
+      // Check elapsed in case the timer was suspended while backgrounded.
+      const elapsed = ui.lockStartedAt ? Date.now() - ui.lockStartedAt : GRACE_MS
+      if (elapsed >= GRACE_MS) {
+        ui.lock()
+      } else {
+        endGrace()
+      }
     }
   }
 }
@@ -162,22 +199,23 @@ onMounted(async () => {
     return
   }
   try {
-    // Use real background/foreground events. `appStateChange` also fires for
-    // short system interruptions such as the Face ID sheet, which must not be
-    // treated as leaving the app (it refocused the page after unlocking).
     const listeners = await Promise.all([
       App.addListener('pause', () => {
         wasHidden = true
         away = true
-        startGrace()
+        beginGrace()
       }),
-      App.addListener('resume', () => {
+      App.addListener('resume', async () => {
         if (!wasHidden) return
         wasHidden = false
         away = false
         if (!ui.locked) {
-          cancelGrace()
-          ui.bump()
+          const elapsed = ui.lockStartedAt ? Date.now() - ui.lockStartedAt : GRACE_MS
+          if (elapsed >= GRACE_MS) {
+            ui.lock()
+          } else {
+            await endGrace()
+          }
         }
       })
     ])
@@ -194,10 +232,11 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   layoutUnmounted = true
   clearTimeout(bootHoldTimer)
+  clearTimeout(graceTimer)
   document.removeEventListener('visibilitychange', onVisibilityChange)
-  for (const listener of nativeListeners) {
+  for (const nativeListener of nativeListeners) {
     try {
-      listener.remove()
+      nativeListener.remove()
     } catch {
       // Listener already removed.
     }

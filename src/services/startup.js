@@ -3,6 +3,7 @@ import { runMigrations } from 'src/database/migrations'
 import { seedDefaults } from 'src/database/seed'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
+import { Preferences } from '@capacitor/preferences'
 import { processRecurringTransactions } from 'src/services/FinanceService'
 import { restoreWebReminders } from 'src/services/NotificationService'
 import { runBudgetAutomation } from 'src/services/BudgetAutomation'
@@ -24,7 +25,36 @@ export async function bootstrap(pinia) {
   ui.bootProgress = 6
 
   await settings.load()
-  ui.locked = Boolean(settings.lock.enabled)
+  const GRACE_KEY = 'lockGraceStartedAt'
+  const GRACE_MS = 30000
+  let graceStart = 0
+  try {
+    const { value } = await Preferences.get({ key: GRACE_KEY })
+    const n = Number(value)
+    if (Number.isFinite(n) && n > 0) graceStart = n
+  } catch {
+    // Ignore; treat as no grace.
+  }
+  if (settings.lock.enabled) {
+    const now = Date.now()
+    if (graceStart && now - graceStart < GRACE_MS) {
+      // Still within the grace window: do not lock.
+      ui.locked = false
+      ui.lockStartedAt = 0
+      ui.sessionExpired = false
+      try { await Preferences.remove({ key: GRACE_KEY }) } catch { /* ignore */ }
+    } else {
+      ui.locked = true
+      // Preserve the original grace start so the lock screen can mark it expired.
+      ui.lockStartedAt = graceStart || 0
+      ui.sessionExpired = graceStart ? now - graceStart >= GRACE_MS : false
+      try { await Preferences.remove({ key: GRACE_KEY }) } catch { /* ignore */ }
+    }
+  } else {
+    ui.locked = false
+    ui.lockStartedAt = 0
+    ui.sessionExpired = false
+  }
   ui.bootProgress = 14
 
   try {
