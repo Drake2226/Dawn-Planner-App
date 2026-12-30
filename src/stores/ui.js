@@ -12,7 +12,9 @@ export const useUiStore = defineStore('ui', {
     booting: true,
     bootStep: '',
     bootProgress: 0,
-    locked: false
+    locked: false,
+    lockStartedAt: 0,
+    sessionExpired: false
   }),
 
   actions: {
@@ -43,10 +45,14 @@ export const useUiStore = defineStore('ui', {
 
     lock() {
       this.locked = true
+      this.lockStartedAt = Date.now()
+      this.sessionExpired = false
     },
 
     unlock() {
       this.locked = false
+      this.lockStartedAt = 0
+      this.sessionExpired = false
     }
   }
 })

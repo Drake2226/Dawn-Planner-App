@@ -17,6 +17,10 @@
     <div class="lock-content" :class="{ shake: step === 'passcode' && shake, 'lock-content--method': step === 'method' }">
       <BrandMark :size="128" />
 
+      <p class="lock-countdown" :class="{ 'lock-countdown--expired': remaining <= 0 }" style="margin: 10px 0 0; font-size: 0.85rem; font-weight: 700; opacity: 0.85">
+        {{ remaining > 0 ? `Time to unlock: ${remaining}s` : 'Session expired — unlocking takes you to the Dashboard.' }}
+      </p>
+
       <template v-if="step === 'method'">
         <p class="eyebrow" style="margin-top: 18px">Dawn Planner is locked</p>
         <h1 class="boot-title" style="margin-top: 4px">Welcome back{{ settings.name ? `, ${settings.name}` : '' }}</h1>
@@ -107,12 +111,18 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { Delete, Check, ScanFace, FingerprintPattern, Grid3x3, ArrowLeft } from 'lucide-vue-next'
 import BrandMark from 'src/components/BrandMark.vue'
+import { useRouter } from 'vue-router'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { getBiometricAvailability, verifyBiometric } from 'src/services/BiometricService'
 
 const settings = useSettingsStore()
 const ui = useUiStore()
+const router = useRouter()
+
+const remaining = ref(30)
+let countdownTimer = null
+let visCleanup = null
 
 const step = ref('method')
 const pin = ref('')
@@ -148,6 +158,7 @@ const biometricNote = computed(() => {
   return ''
 })
 function finishUnlock(method) {
+  const expired = ui.sessionExpired
   const greeting = settings.name ? `Welcome back, ${settings.name}` : 'Welcome back'
   const detail = method === 'biometric'
     ? `${biometricLabel.value} confirmed.`
@@ -157,6 +168,14 @@ function finishUnlock(method) {
   step.value = 'method'
   ui.unlock()
   ui.notify(`${greeting}. ${detail}`, 'success', 3000)
+  if (expired) {
+    // Session expired: send the user to the dashboard for a fresh start.
+    try {
+      router.push({ name: 'home' })
+    } catch {
+      // ignore navigation errors
+    }
+  }
 }
 
 function openPasscode() {
@@ -252,6 +271,30 @@ function onKeydown(event) {
 onMounted(async () => {
   // Physical keyboards are handy on desktop and Chromebooks.
   window.addEventListener('keydown', onKeydown)
+  // Set up the 30s countdown regardless of biometric support.
+  remaining.value = 30
+  clearTimeout(countdownTimer)
+  if (settings.lock.enabled && settings.lock.lockOnResume && ui.lockStartedAt) {
+    const elapsed = Date.now() - ui.lockStartedAt
+    remaining.value = Math.max(0, 30 - Math.round(elapsed / 1000))
+  }
+  function tickCountdown() {
+    if (!ui.lockStartedAt) return
+    const elapsed = Date.now() - ui.lockStartedAt
+    const r = Math.max(0, 30 - Math.round(elapsed / 1000))
+    remaining.value = r
+    if (r <= 0 && !ui.sessionExpired) {
+      ui.sessionExpired = true
+    }
+  }
+  countdownTimer = setInterval(tickCountdown, 1000)
+  tickCountdown()
+  const onVis = () => {
+    if (document.visibilityState === 'visible') tickCountdown()
+  }
+  document.addEventListener('visibilitychange', onVis)
+  visCleanup = () => document.removeEventListener('visibilitychange', onVis)
+
   if (!settings.lock.biometric) return
   try {
     const info = await getBiometricAvailability()
@@ -273,5 +316,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('keydown', onKeydown)
+  clearTimeout(countdownTimer)
+  if (visCleanup) try { visCleanup() } catch { /* ignore */ }
 })
 </script>
