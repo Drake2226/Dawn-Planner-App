@@ -158,24 +158,43 @@ export function openPricesRegion(item) {
 // text (city, display name and country).
 const LOCATION_ALIASES = {
   'national capital region (ncr)': { include: ['metro manila', 'national capital region', 'ncr'] },
+  'ncr': { include: ['metro manila', 'national capital region', 'ncr'] },
   'areas outside national capital region (aoncr)': { exclude: ['metro manila', 'national capital region', 'ncr'] },
+  'outside ncr': { exclude: ['metro manila', 'national capital region', 'ncr'] },
   'cordillera administrative region (car)': { include: ['cordillera administrative region', 'cordillera'] },
+  'car': { include: ['cordillera administrative region', 'cordillera'] },
   'region i (ilocos region)': { include: ['ilocos region', 'ilocos'] },
+  'region i': { include: ['ilocos region', 'ilocos'] },
   'region ii (cagayan valley)': { include: ['cagayan valley'] },
+  'region ii': { include: ['cagayan valley'] },
   'region iii (central luzon)': { include: ['central luzon'] },
+  'region iii': { include: ['central luzon'] },
   'region iv-a (calabarzon)': { include: ['calabarzon'] },
+  'region iv-a': { include: ['calabarzon'] },
   'mimaropa region': { include: ['mimaropa'] },
+  'mimaropa': { include: ['mimaropa'] },
   'region v (bicol region)': { include: ['bicol region', 'bicol'] },
+  'region v': { include: ['bicol region', 'bicol'] },
   'region vi (western visayas)': { include: ['western visayas'] },
+  'region vi': { include: ['western visayas'] },
   'region vii (central visayas)': { include: ['central visayas'] },
+  'region vii': { include: ['central visayas'] },
   'region viii (eastern visayas)': { include: ['eastern visayas'] },
+  'region viii': { include: ['eastern visayas'] },
   'region ix (zamboanga peninsula)': { include: ['zamboanga peninsula'] },
+  'region ix': { include: ['zamboanga peninsula'] },
   'region x (northern mindanao)': { include: ['northern mindanao'] },
+  'region x': { include: ['northern mindanao'] },
   'region xi (davao region)': { include: ['davao region'] },
+  'region xi': { include: ['davao region'] },
   'region xii (soccsksargen)': { include: ['soccsksargen'] },
+  'region xii': { include: ['soccsksargen'] },
   'bangsamoro autonomous region in muslim mindanao (barmm)': { include: ['bangsamoro', 'barmm'] },
+  'barmm': { include: ['bangsamoro', 'barmm'] },
   'region xiii (caraga)': { include: ['caraga'] },
-  'negros island region (nir)': { include: ['negros island region'] }
+  'region xiii': { include: ['caraga'] },
+  'negros island region (nir)': { include: ['negros island region'] },
+  'nir': { include: ['negros island region'] }
 }
 
 export function normalizePlaceName(value) {
@@ -183,8 +202,10 @@ export function normalizePlaceName(value) {
 }
 
 function locationLabelKey(location) {
-  const raw = typeof location === 'string' ? location : location?.label
-  return normalizePlaceName(raw)
+  if (location && typeof location === 'object') {
+    return normalizePlaceName(location.name || location.label || '')
+  }
+  return normalizePlaceName(location)
 }
 
 function locationTokens(labelKey) {
@@ -192,6 +213,7 @@ function locationTokens(labelKey) {
   if (alias?.include?.length) return alias.include
   const cleaned = labelKey
     .replace(/^city of\s+/, '')
+    .replace(/\s+city$/, '')
     .replace(/\s*\(capital\)\s*$/, '')
     .trim()
   return cleaned ? [cleaned] : []
@@ -323,15 +345,50 @@ export function psaOpenstatCategory(label) {
 
 // Lists the official areas in the CPI table (country, regions, provinces and
 // key cities). Leading dots in the API text show the level (2 per step).
+// Short display names for official areas so the picker does not stretch.
+const PSA_SHORT_LABELS = {
+  philippines: 'Philippines',
+  'national capital region (ncr)': 'NCR',
+  'areas outside national capital region (aoncr)': 'Outside NCR',
+  'cordillera administrative region (car)': 'CAR',
+  'region i (ilocos region)': 'Region I',
+  'region ii (cagayan valley)': 'Region II',
+  'region iii (central luzon)': 'Region III',
+  'region iv-a (calabarzon)': 'Region IV-A',
+  'mimaropa region': 'MIMAROPA',
+  'region v (bicol region)': 'Region V',
+  'region vi (western visayas)': 'Region VI',
+  'region vii (central visayas)': 'Region VII',
+  'region viii (eastern visayas)': 'Region VIII',
+  'region ix (zamboanga peninsula)': 'Region IX',
+  'region x (northern mindanao)': 'Region X',
+  'region xi (davao region)': 'Region XI',
+  'region xii (soccsksargen)': 'Region XII',
+  'bangsamoro autonomous region in muslim mindanao (barmm)': 'BARMM',
+  'region xiii (caraga)': 'Region XIII',
+  'negros island region (nir)': 'NIR'
+}
+
+export function shortPsaLocationLabel(value) {
+  const cleaned = String(value || '').trim()
+  if (!cleaned) return ''
+  const key = normalizePlaceName(cleaned)
+  if (PSA_SHORT_LABELS[key]) return PSA_SHORT_LABELS[key]
+  return cleaned
+    .replace(/^City of\s+(.+?)(?:\s*\(Capital\))?$/i, '$1 City')
+    .replace(/\s*\(Capital\)$/i, '')
+    .trim() || cleaned
+}
+
 export function psaOpenstatLocations(metadata) {
   const geo = psaVariable(metadata?.variables, 'Geolocation')
   if (!geo) return []
   return (geo.values || []).map((value, index) => {
     const raw = String(geo.valueTexts?.[index] || '').trim()
     const cleaned = raw.replace(/^\.+/, '').trim()
-    const label = cleaned.toLowerCase() === 'philippines' ? 'Philippines' : cleaned
+    const name = cleaned.toLowerCase() === 'philippines' ? 'Philippines' : cleaned
     const dots = raw.length - raw.replace(/^\.+/, '').length
-    return { code: String(value), label, level: Math.max(0, Math.round(dots / 2)) }
+    return { code: String(value), label: shortPsaLocationLabel(name), name, level: Math.max(0, Math.round(dots / 2)) }
   }).filter(item => item.label)
 }
 
@@ -340,16 +397,22 @@ export function resolvePsaOpenstatLocation(metadata, location = null) {
   if (!locations.length) {
     const code = String(location?.code ?? '0').trim() || '0'
     const label = String(location?.label || '').trim() || 'Philippines'
-    return { code, label }
+    const name = String(location?.name || location?.label || '').trim() || label
+    return { code, label: shortPsaLocationLabel(label), name }
   }
   const wantedCode = String(location?.code ?? '').trim()
-  const wantedLabel = normalizePlaceName(location?.label || '')
+  const wantedNames = [location?.label, location?.name]
+    .map(value => normalizePlaceName(value || ''))
+    .filter(Boolean)
   const found =
     (wantedCode && locations.find(item => item.code === wantedCode)) ||
-    (wantedLabel && locations.find(item => normalizePlaceName(item.label) === wantedLabel)) ||
-    locations.find(item => normalizePlaceName(item.label) === 'philippines') ||
+    (wantedNames.length && locations.find(item =>
+      wantedNames.includes(normalizePlaceName(item.label)) ||
+      wantedNames.includes(normalizePlaceName(item.name))
+    )) ||
+    locations.find(item => normalizePlaceName(item.name) === 'philippines') ||
     locations[0]
-  return { code: found.code, label: found.label }
+  return { code: found.code, label: found.label, name: found.name }
 }
 
 // Reads the latest year/period codes and the top-level COICOP divisions from

@@ -41,9 +41,14 @@ function referenceLocation() {
   const settings = piniaInstance ? useSettingsStore(piniaInstance) : null
   const location = settings?.location
   if (location && typeof location === 'object' && String(location.label || '').trim()) {
-    return { code: String(location.code || '0'), label: String(location.label).trim() }
+    const label = String(location.label).trim()
+    return {
+      code: String(location.code || '0'),
+      label,
+      name: String(location.name || label).trim()
+    }
   }
-  return { code: '0', label: 'Philippines' }
+  return { code: '0', label: 'Philippines', name: 'Philippines' }
 }
 
 function safeParse(text, fallback) {
@@ -440,6 +445,7 @@ export async function syncOpenPrices({ currency = '', page = 1, size = OPEN_PRIC
       mode: ok ? 'sync' : existingConfig.mode,
       currency: code,
       location: targetLocation.label,
+      location_name: targetLocation.name || targetLocation.label,
       ...(ok && !existingConfig.configured_at ? { configured_at: finishedAt } : {}),
       last_sync_at: finishedAt,
       last_sync_imported: result.imported,
@@ -551,6 +557,7 @@ export async function syncPsaOpenstat({ location = null } = {}) {
       configured: ok ? true : existingConfig.configured,
       mode: ok ? 'sync' : existingConfig.mode,
       region: target.label,
+      region_name: target.name || target.label,
       location_code: target.code,
       table: 'CPI by commodity group (2018=100)',
       ...(ok && !existingConfig.configured_at ? { configured_at: finishedAt } : {}),

@@ -247,21 +247,24 @@ test('normalizePsaOpenstatCpi returns the latest complete month as reference row
 test('psaOpenstatLocations lists official areas with their level', () => {
   const locations = psaOpenstatLocations(PSA_METADATA)
   assert.deepEqual(locations, [
-    { code: '0', label: 'Philippines', level: 0 },
-    { code: '1', label: 'National Capital Region (NCR)', level: 1 },
-    { code: '2', label: 'City of Baguio', level: 2 }
+    { code: '0', label: 'Philippines', name: 'Philippines', level: 0 },
+    { code: '1', label: 'NCR', name: 'National Capital Region (NCR)', level: 1 },
+    { code: '2', label: 'Baguio City', name: 'City of Baguio', level: 2 }
   ])
   assert.deepEqual(resolvePsaOpenstatLocation(PSA_METADATA, { code: '1', label: 'x' }), {
     code: '1',
-    label: 'National Capital Region (NCR)'
+    label: 'NCR',
+    name: 'National Capital Region (NCR)'
   })
   assert.deepEqual(resolvePsaOpenstatLocation(PSA_METADATA, { label: 'city of baguio' }), {
     code: '2',
-    label: 'City of Baguio'
+    label: 'Baguio City',
+    name: 'City of Baguio'
   })
   assert.deepEqual(resolvePsaOpenstatLocation(PSA_METADATA, { code: '99', label: 'Unknown' }), {
     code: '0',
-    label: 'Philippines'
+    label: 'Philippines',
+    name: 'Philippines'
   })
   assert.deepEqual(psaOpenstatLocations(null), [])
 })
@@ -281,7 +284,7 @@ test('normalizePsaOpenstatCpi keeps rows for the selected official area', () => 
   })
   assert.equal(period, '2026-01')
   assert.equal(rows.length, 1)
-  assert.equal(rows[0].region, 'National Capital Region (NCR)')
+  assert.equal(rows[0].region, 'NCR')
   assert.equal(rows[0].value, 140.1)
   assert.deepEqual(skipped.map(item => item.reason), ['Outside selected location'])
 })
@@ -292,6 +295,9 @@ test('openPricesMatchesLocation filters items by place name', () => {
   const visayasItem = { location: { osm_address_city: 'Tacloban', osm_display_name: 'Pab\'s Barberya, Tacloban, Eastern Visayas, Philippines' } }
   assert.equal(openPricesMatchesLocation(ncrItem, { label: 'Philippines' }), true)
   assert.equal(openPricesMatchesLocation(ncrItem, { label: 'National Capital Region (NCR)' }), true)
+  assert.equal(openPricesMatchesLocation(ncrItem, { label: 'NCR', name: 'National Capital Region (NCR)' }), true)
+  assert.equal(openPricesMatchesLocation(ncrItem, { label: 'NCR' }), true)
+  assert.equal(openPricesMatchesLocation(ncrItem, { label: 'Outside NCR', name: 'Areas Outside National Capital Region (AONCR)' }), false)
   assert.equal(openPricesMatchesLocation(regionItem, { label: 'National Capital Region (NCR)' }), false)
   assert.equal(openPricesMatchesLocation(regionItem, { label: 'Region IV-A (CALABARZON)' }), true)
   assert.equal(openPricesMatchesLocation(visayasItem, { label: 'Region VIII (Eastern Visayas)' }), true)

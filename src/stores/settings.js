@@ -58,7 +58,7 @@ export function defaultSettings() {
     theme: 'system',
     textSize: 'default',
     currency: 'PHP',
-    location: { code: '0', label: 'Philippines' },
+    location: { code: '0', label: 'Philippines', name: 'Philippines' },
     locale: 'en-PH',
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
@@ -100,7 +100,11 @@ function normalize(raw) {
   const rawLocation = data.location && typeof data.location === 'object' ? data.location : null
   const locationLabel = rawLocation ? String(rawLocation.label || '').trim().slice(0, 120) : ''
   const location = locationLabel
-    ? { code: String(rawLocation.code ?? '0').trim().slice(0, 12) || '0', label: locationLabel }
+    ? {
+        code: String(rawLocation.code ?? '0').trim().slice(0, 12) || '0',
+        label: locationLabel,
+        name: String(rawLocation.name || locationLabel).trim().slice(0, 120) || locationLabel
+      }
     : { ...defaults.location }
   return {
     ...defaults,

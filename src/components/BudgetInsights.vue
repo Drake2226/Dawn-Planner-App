@@ -522,9 +522,7 @@
           <div class="grow">
             <p class="eyebrow" style="margin: 0">Reference location</p>
             <p class="list-title">{{ locationLabel }}</p>
-            <p class="tiny">
-              PSA CPI uses this official area. Open Prices keeps price observations whose place name matches it.
-            </p>
+            <p class="tiny">Used for PSA CPI and Open Prices.</p>
           </div>
           <button type="button" class="btn btn-soft btn-sm" @click="locationOpen = true">
             <Pencil :size="14" /> Change
@@ -615,32 +613,37 @@
                 :key="benchmark.id || `${benchmark.category}-${benchmark.period}-${index}`"
                 class="benchmark-row"
               >
-                <span class="icon-bubble icon-bubble--sm" :style="{ background: meta(benchmark.category).color, color: 'var(--tone-ink)' }">
-                  <AppIcon :name="meta(benchmark.category).icon" :size="15" />
-                </span>
-                <div class="grow">
-                  <p class="list-title">{{ benchmark.item || benchmark.category }}</p>
-                  <p class="tiny">
-                    {{ benchmark.category }}<template v-if="benchmark.region"> · {{ benchmark.region }}</template> ·
-                    {{ benchmark.period }} · {{ benchmark.source_name }}
-                    <template v-if="benchmark.ageDays !== null && benchmark.ageDays !== undefined"> · {{ benchmark.ageDays }}d old</template>
-                  </p>
+                <div class="benchmark-head">
+                  <span class="icon-bubble icon-bubble--sm" :style="{ background: meta(benchmark.category).color, color: 'var(--tone-ink)' }">
+                    <AppIcon :name="meta(benchmark.category).icon" :size="15" />
+                  </span>
+                  <div class="grow">
+                    <p class="list-title benchmark-title">{{ benchmark.item || benchmark.category }}</p>
+                    <p class="tiny">
+                      {{ benchmark.category }}<template v-if="benchmark.region"> · {{ benchmark.region }}</template> ·
+                      {{ benchmark.period }} · {{ benchmark.source_name }}
+                      <template v-if="benchmark.ageDays !== null && benchmark.ageDays !== undefined"> · {{ benchmark.ageDays }}d old</template>
+                    </p>
+                  </div>
+                  <button
+                    v-if="benchmark.id"
+                    type="button"
+                    class="icon-btn icon-btn--sm benchmark-remove"
+                    aria-label="Remove reference benchmark"
+                    :disabled="Boolean(busyKey)"
+                    @click="removeBenchmark(benchmark)"
+                  >
+                    <LoaderCircle v-if="busyKey === `benchmark-${benchmark.id}`" :size="14" class="spin" />
+                    <Trash2 v-else :size="14" />
+                  </button>
                 </div>
-                <div class="benchmark-value">
-                  <p class="strong">{{ number(benchmark.value, 2) }} <span class="tiny">{{ benchmark.unit }}</span></p>
+                <div class="benchmark-foot">
+                  <p class="benchmark-amount">
+                    <span class="strong">{{ number(benchmark.value, 2) }}</span>
+                    <span v-if="benchmark.unit" class="tiny">{{ benchmark.unit }}</span>
+                  </p>
                   <span class="badge" :class="freshnessMeta(benchmark).cls">{{ freshnessMeta(benchmark).label }}</span>
                 </div>
-                <button
-                  v-if="benchmark.id"
-                  type="button"
-                  class="icon-btn icon-btn--sm"
-                  aria-label="Remove reference benchmark"
-                  :disabled="Boolean(busyKey)"
-                  @click="removeBenchmark(benchmark)"
-                >
-                  <LoaderCircle v-if="busyKey === `benchmark-${benchmark.id}`" :size="14" class="spin" />
-                  <Trash2 v-else :size="14" />
-                </button>
               </div>
             </div>
             <button
@@ -688,6 +691,7 @@ import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
 import { BILL_FREQUENCIES, normalizeMonthlyAmount } from 'src/utils/budgetEngine'
 import { categoryMeta } from 'src/utils/budgetCategories'
+import { shortPsaLocationLabel } from 'src/utils/connectors'
 import {
   getInsights,
   generateBudgetPlan,
@@ -846,7 +850,8 @@ const integrations = computed(() => data.value?.integrations || {
 const benchmarks = computed(() => data.value?.benchmarks || [])
 const locationLabel = computed(() => {
   const location = settings.location
-  return location && typeof location === 'object' && location.label ? location.label : 'Philippines'
+  const label = location && typeof location === 'object' && location.label ? location.label : 'Philippines'
+  return shortPsaLocationLabel(label) || 'Philippines'
 })
 const visibleBenchmarks = computed(() => (
   showAllBenchmarks.value ? benchmarks.value : benchmarks.value.slice(0, BENCHMARK_PREVIEW_LIMIT)
@@ -1498,7 +1503,7 @@ onMounted(async () => {
 
 .location-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   background: var(--surface-muted);
   border-radius: 16px;
@@ -1537,10 +1542,6 @@ onMounted(async () => {
   width: 100%;
 }
 
-.benchmark-row > .icon-btn {
-  flex-shrink: 0;
-}
-
 .benchmark-block {
   margin-top: 4px;
   padding-top: 10px;
@@ -1549,20 +1550,47 @@ onMounted(async () => {
 
 .benchmark-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   background: var(--surface-muted);
   border-radius: 16px;
   padding: 10px 12px;
 }
 
-.benchmark-value {
+.benchmark-head {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  text-align: right;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.benchmark-head .grow {
+  min-width: 0;
+}
+
+.benchmark-title {
+  overflow-wrap: anywhere;
+}
+
+.benchmark-remove {
   flex-shrink: 0;
+}
+
+.benchmark-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-left: 44px;
+}
+
+.benchmark-amount {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .spin {

@@ -19,7 +19,9 @@
             {{ indent(item.level) }}{{ item.label }}
           </option>
         </select>
-        <span class="field-hint">Official PSA OpenSTAT areas: Philippines, regions, provinces and key cities.</span>
+        <span class="field-hint">
+          {{ selectedLocation ? selectedLocation.name : 'Official PSA OpenSTAT areas: Philippines, regions, provinces and key cities.' }}
+        </span>
       </label>
 
       <div class="location-block">
@@ -80,11 +82,13 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 
+const selectedLocation = computed(() => (
+  locations.value.find(item => item.code === selectedCode.value) || null
+))
 const canSave = computed(() => (
   !busy.value &&
   !loading.value &&
-  Boolean(selectedCode.value) &&
-  locations.value.some(item => item.code === selectedCode.value)
+  Boolean(selectedLocation.value)
 ))
 
 function onVisible(value) {
@@ -102,17 +106,23 @@ function indent(level) {
 function currentLocation() {
   const location = settings.location
   if (location && typeof location === 'object') {
-    return { code: String(location.code || ''), label: String(location.label || '') }
+    return {
+      code: String(location.code || ''),
+      label: String(location.label || ''),
+      name: String(location.name || location.label || '')
+    }
   }
-  return { code: '0', label: 'Philippines' }
+  return { code: '0', label: 'Philippines', name: 'Philippines' }
 }
 
 function pickCurrent() {
   if (!locations.value.length) return
   const current = currentLocation()
+  const currentLabels = [current.label, current.name].map(value => normalizePlaceName(value)).filter(Boolean)
   const byCode = current.code && locations.value.find(item => item.code === current.code)
-  const byLabel = current.label && locations.value.find(item =>
-    normalizePlaceName(item.label) === normalizePlaceName(current.label)
+  const byLabel = currentLabels.length && locations.value.find(item =>
+    currentLabels.includes(normalizePlaceName(item.label)) ||
+    currentLabels.includes(normalizePlaceName(item.name))
   )
   const fallback = locations.value.find(item => item.code === '0') || locations.value[0]
   selectedCode.value = (byCode || byLabel || fallback).code
@@ -136,12 +146,12 @@ async function loadLocations() {
 
 async function save() {
   if (!canSave.value) return
-  const found = locations.value.find(item => item.code === selectedCode.value)
+  const found = selectedLocation.value
   if (!found) return
   busy.value = true
   error.value = ''
   try {
-    await settings.update({ location: { code: found.code, label: found.label } })
+    await settings.update({ location: { code: found.code, label: found.label, name: found.name } })
     ui.notify(`Reference location set to ${found.label}`)
     emit('saved', { code: found.code, label: found.label })
     emit('update:modelValue', false)
