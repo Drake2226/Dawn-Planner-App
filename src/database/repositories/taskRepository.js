@@ -3,7 +3,8 @@ import { nowISO, placeholders, updateById } from './helpers'
 
 const TASK_COLUMNS = [
   'title', 'description', 'due_date', 'start_time', 'end_time', 'priority', 'category', 'color',
-  'status', 'is_recurring', 'recurrence', 'reminder_at', 'notes', 'sort_order', 'completed_at'
+  'status', 'is_recurring', 'recurrence', 'reminder_at', 'notes', 'sort_order', 'completed_at',
+  'is_urgent', 'is_important'
 ]
 
 const SUBTASK_COLUMNS = ['title', 'is_done', 'sort_order']

@@ -184,7 +184,7 @@
               <span class="list-title">{{ task.title }}</span>
               <span class="list-sub">{{ task.category }}<template v-if="task.start_time"> · {{ time(task.start_time) }}</template></span>
             </button>
-            <span class="badge" :style="{ background: priorityColor(task.priority) }">{{ priorityLabel(task.priority) }}</span>
+            <span class="badge" :class="`badge--${task.priority}`">{{ priorityLabel(task.priority) }}</span>
           </div>
         </div>
         <EmptyState

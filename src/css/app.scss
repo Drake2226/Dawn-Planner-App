@@ -1173,6 +1173,12 @@ body.body--dark .badge--pastel {
 .badge--butter { background: var(--butter); color: var(--tone-ink); }
 .badge--rose { background: var(--rose); color: var(--tone-ink); }
 
+/* Priority badges - using design tokens */
+.badge--low { background: var(--sky); color: var(--tone-ink); }
+.badge--medium { background: var(--butter); color: var(--tone-ink); }
+.badge--high { background: var(--peach); color: var(--tone-ink); }
+.badge--urgent { background: var(--negative); color: #fff; }
+
 .dot {
   width: 8px;
   height: 8px;

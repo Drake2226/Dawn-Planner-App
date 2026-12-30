@@ -110,7 +110,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search, Sparkles, ChevronRight, Settings, ShieldCheck, CalendarDays, CalendarRange, BookOpen, Target,
-  Wallet, HeartPulse, Trophy, Bell
+  Wallet, HeartPulse, Trophy, Bell, Zap
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -140,6 +140,12 @@ const sections = computed(() => [
       { label: 'Weekly Planner', desc: 'Your week, goals and reflection', icon: CalendarRange, bg: '#DCD2FF', to: '/weekly', count: 0 },
       { label: 'Reading', desc: 'Books, logs and reading goals', icon: BookOpen, bg: '#FFC9B5', to: '/reading', count: counts.value.books || 0 },
       { label: 'Goals & Vision', desc: 'Milestones and vision board', icon: Target, bg: '#C9EBD9', to: '/goals', count: counts.value.personal_goals || 0 }
+    ]
+  },
+  {
+    title: 'Productivity',
+    items: [
+      { label: 'Productivity Center', desc: 'Focus, matrix, kanban, time blocks, quick tasks', icon: Zap, bg: '#DCD2FF', to: '/productivity', count: 0 }
     ]
   },
   {

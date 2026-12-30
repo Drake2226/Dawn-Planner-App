@@ -32,10 +32,10 @@ export const SOMETHING_COLORS = [
 ]
 
 export const PRIORITIES = [
-  { value: 'low', label: 'Low', color: '#C9EBD9' },
+  { value: 'low', label: 'Low', color: '#C9E1FA' },
   { value: 'medium', label: 'Medium', color: '#FFE8A8' },
   { value: 'high', label: 'High', color: '#FFC9B5' },
-  { value: 'urgent', label: 'Urgent', color: '#F5B7B7' }
+  { value: 'urgent', label: 'Urgent', color: '#E27D7D' }
 ]
 
 export const TASK_STATUSES = [

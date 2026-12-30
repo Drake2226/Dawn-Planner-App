@@ -17,7 +17,8 @@ const routes = [
       { path: 'achievements', name: 'achievements', component: () => import('pages/AchievementsPage.vue'), meta: { title: 'Progress', nav: 'more' } },
       { path: 'reminders', name: 'reminders', component: () => import('pages/RemindersPage.vue'), meta: { title: 'Reminders', nav: 'more' } },
       { path: 'settings', name: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { title: 'Settings', nav: 'more' } },
-      { path: 'search', name: 'search', component: () => import('pages/SearchPage.vue'), meta: { title: 'Search', nav: 'more' } }
+      { path: 'search', name: 'search', component: () => import('pages/SearchPage.vue'), meta: { title: 'Search', nav: 'more' } },
+      { path: 'productivity', name: 'productivity', component: () => import('pages/ProductivityPage.vue'), meta: { title: 'Productivity Center', nav: 'more' } }
     ]
   },
   { path: '/:catchAll(.*)*', redirect: '/' }

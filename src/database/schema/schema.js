@@ -1,7 +1,7 @@
 import { BUDGET_TABLE_NAMES } from './budgetSchema'
 
 // SQLite schema. All persistent app data lives in these tables.
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 export const TABLE_NAMES = [
   'settings',
@@ -28,6 +28,10 @@ export const TABLE_NAMES = [
   'user_progress',
   'notification_records',
   'cycle_logs',
+  'focus_sessions',
+  'kanban_columns',
+  'kanban_task_positions',
+  'task_time_blocks',
   ...BUDGET_TABLE_NAMES
 ]
 
@@ -65,6 +69,8 @@ export const SCHEMA_STATEMENTS = [
     notes TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
     completed_at TEXT,
+    is_urgent INTEGER NOT NULL DEFAULT 0,
+    is_important INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -303,6 +309,57 @@ export const SCHEMA_STATEMENTS = [
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS focus_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    session_type TEXT NOT NULL DEFAULT 'focus' CHECK (session_type IN ('focus','short_break','long_break')),
+    planned_duration_seconds INTEGER NOT NULL DEFAULT 1500,
+    actual_duration_seconds INTEGER NOT NULL DEFAULT 0,
+    accumulated_seconds INTEGER NOT NULL DEFAULT 0,
+    remaining_seconds INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT,
+    target_end_at TEXT,
+    paused_at TEXT,
+    ended_at TEXT,
+    status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','paused','completed','interrupted','cancelled')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS kanban_columns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    color TEXT NOT NULL DEFAULT '#C9E1FA',
+    tone TEXT NOT NULL DEFAULT 'sky',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS kanban_task_positions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    column_id INTEGER NOT NULL REFERENCES kanban_columns(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(task_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS task_time_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    timezone TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','in_progress','completed','skipped','cancelled')),
+    color TEXT NOT NULL DEFAULT '#C9E1FA',
+    recurrence_rule TEXT NOT NULL DEFAULT 'none',
+    actual_duration_seconds INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   )`
 ]
 
@@ -325,5 +382,13 @@ export const INDEX_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_notifications_module ON notification_records(module, record_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notifications_schedule ON notification_records(schedule_at)`,
   `CREATE INDEX IF NOT EXISTS idx_categories_type ON categories(type)`,
-  `CREATE INDEX IF NOT EXISTS idx_cycle_logs_date ON cycle_logs(log_date)`
+  `CREATE INDEX IF NOT EXISTS idx_cycle_logs_date ON cycle_logs(log_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_focus_sessions_task ON focus_sessions(task_id, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_focus_sessions_started ON focus_sessions(started_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_focus_sessions_status ON focus_sessions(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_kanban_positions_column ON kanban_task_positions(column_id, position)`,
+  `CREATE INDEX IF NOT EXISTS idx_kanban_positions_task ON kanban_task_positions(task_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_time_blocks_start ON task_time_blocks(start_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_time_blocks_end ON task_time_blocks(end_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_time_blocks_task ON task_time_blocks(task_id)`
 ]

@@ -121,7 +121,7 @@
             <p class="task-title">{{ task.title }}</p>
             <p v-if="task.description" class="task-desc clamp-2">{{ task.description }}</p>
             <div class="task-meta wrap">
-              <span class="badge" :style="{ background: priorityColor(task.priority) }">{{ priorityLabel(task.priority) }}</span>
+              <span class="badge" :class="`badge--${task.priority}`">{{ priorityLabel(task.priority) }}</span>
               <span class="badge">{{ task.category }}</span>
               <span v-if="task.start_time" class="badge badge--sky">
                 <Clock3 :size="11" /> {{ time(task.start_time) }}<template v-if="task.end_time"> – {{ time(task.end_time) }}</template>
