@@ -565,7 +565,7 @@ body.body--dark .tone-clay .text-link {
   flex-shrink: 0;
   background: var(--surface-muted);
   color: var(--clay-strong);
-  box-shadow: var(--clay-inset);
+  box-shadow: none;
 }
 
 .icon-bubble--sm {
@@ -577,7 +577,7 @@ body.body--dark .tone-clay .text-link {
 .icon-bubble--pastel {
   background: var(--lavender);
   color: #4c4066;
-  box-shadow: 3px 3px 8px rgba(169, 120, 98, 0.12), -3px -3px 8px rgba(255, 255, 255, 0.6);
+  box-shadow: none;
 }
 
 body.body--dark .icon-bubble--pastel {
@@ -1244,7 +1244,7 @@ body.body--dark .badge--pastel {
   justify-content: center;
   background: var(--surface-muted);
   color: var(--clay-strong);
-  box-shadow: var(--clay-inset);
+  box-shadow: none;
   margin-bottom: 4px;
 }
 

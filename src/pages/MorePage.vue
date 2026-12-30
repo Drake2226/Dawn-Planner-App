@@ -223,7 +223,7 @@ watch(() => settings.gamification, loadData)
   background: var(--surface-strong);
   border-radius: 9px;
   padding: 4px 8px;
-  box-shadow: 2px 3px 6px rgba(169, 120, 98, 0.14);
+  box-shadow: none;
 }
 
 .more-hero {
@@ -327,7 +327,7 @@ watch(() => settings.gamification, loadData)
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 3px 4px 9px rgba(169, 120, 98, 0.14), -2px -2px 5px rgba(255, 255, 255, 0.55), inset 1px 1px 2px rgba(255, 255, 255, 0.45);
+  box-shadow: none;
 }
 
 .more-tile__title {
