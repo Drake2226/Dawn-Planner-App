@@ -112,20 +112,44 @@ async function retry() {
 let nativeListeners = []
 let layoutUnmounted = false
 let wasHidden = false
+let away = false
+let graceTimer = null
+const GRACE_MS = 30000
 
-function lockIfNeeded() {
-  if (settings.lock.enabled && settings.lock.lockOnResume) {
-    ui.lock()
+function startGrace() {
+  if (!(settings.lock.enabled && settings.lock.lockOnResume)) return
+  if (ui.locked) return
+  if (!ui.lockStartedAt) ui.lockStartedAt = Date.now()
+  ui.sessionExpired = false
+  away = true
+  clearTimeout(graceTimer)
+  graceTimer = setTimeout(() => {
+    if (away && !ui.locked) ui.lock()
+  }, GRACE_MS)
+}
+
+function cancelGrace() {
+  clearTimeout(graceTimer)
+  graceTimer = null
+  away = false
+  if (!ui.locked) {
+    ui.lockStartedAt = 0
+    ui.sessionExpired = false
   }
 }
 
 function onVisibilityChange() {
   if (document.visibilityState === 'hidden') {
     wasHidden = true
-    lockIfNeeded()
-  } else if (wasHidden && !ui.locked) {
+    away = true
+    startGrace()
+  } else if (wasHidden) {
     wasHidden = false
-    ui.bump()
+    away = false
+    if (!ui.locked) {
+      cancelGrace()
+      ui.bump()
+    }
   }
 }
 
@@ -144,12 +168,17 @@ onMounted(async () => {
     const listeners = await Promise.all([
       App.addListener('pause', () => {
         wasHidden = true
-        lockIfNeeded()
+        away = true
+        startGrace()
       }),
       App.addListener('resume', () => {
         if (!wasHidden) return
         wasHidden = false
-        if (!ui.locked) ui.bump()
+        away = false
+        if (!ui.locked) {
+          cancelGrace()
+          ui.bump()
+        }
       })
     ])
     if (layoutUnmounted) {

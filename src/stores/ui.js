@@ -45,8 +45,9 @@ export const useUiStore = defineStore('ui', {
 
     lock() {
       this.locked = true
-      this.lockStartedAt = Date.now()
-      this.sessionExpired = false
+      // Preserve the grace-period start so the lock screen can decide expiry.
+      if (!this.lockStartedAt) this.lockStartedAt = Date.now()
+      this.sessionExpired = Date.now() - this.lockStartedAt >= 30000
     },
 
     unlock() {

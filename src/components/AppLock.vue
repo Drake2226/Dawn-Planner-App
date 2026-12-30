@@ -17,7 +17,7 @@
     <div class="lock-content" :class="{ shake: step === 'passcode' && shake, 'lock-content--method': step === 'method' }">
       <BrandMark :size="128" />
 
-      <p class="lock-countdown" :class="{ 'lock-countdown--expired': remaining <= 0 }" style="margin: 10px 0 0; font-size: 0.85rem; font-weight: 700; opacity: 0.85">
+      <p v-if="ui.lockStartedAt" class="lock-countdown" :class="{ 'lock-countdown--expired': remaining <= 0 }" style="margin: 10px 0 0; font-size: 0.85rem; font-weight: 700; opacity: 0.85">
         {{ remaining > 0 ? `Time to unlock: ${remaining}s` : 'Session expired — unlocking takes you to the Dashboard.' }}
       </p>
 
