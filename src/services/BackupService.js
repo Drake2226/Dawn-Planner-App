@@ -169,7 +169,15 @@ const MODULE_TABLES = {
   },
   finance: {
     label: 'Financial transactions and budgets',
-    tables: ['transactions', 'budgets', 'savings_goals'],
+    tables: [
+      'transactions', 'budgets', 'savings_goals', 'financial_accounts', 'account_transfers',
+      'currency_rates', 'financial_audit_log', 'debts', 'debt_payments', 'debt_adjustments',
+      'recurring_bills', 'bill_occurrences', 'bill_payments', 'subscriptions',
+      'subscription_price_history', 'subscription_occurrences', 'assets', 'asset_value_history',
+      'net_worth_snapshots', 'forecast_assumptions', 'receipts', 'receipt_items',
+      'budget_periods', 'budget_rollover_rules', 'budget_rollovers', 'budget_rollover_lots',
+      'budget_rollover_adjustments', 'simulation_scenarios'
+    ],
     filename: 'dawn-planner-finance'
   },
   planner: {

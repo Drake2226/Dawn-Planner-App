@@ -17,7 +17,7 @@
       </div>
 
       <label class="field">
-        <span class="field-label">Amount ({{ settings.currency }})</span>
+        <span class="field-label">Amount ({{ amountCurrency }})</span>
         <input
           v-model="form.amount"
           class="field-input amount-input"
@@ -42,6 +42,17 @@
           <input v-model="form.transaction_date" class="field-input" type="date" />
         </label>
       </div>
+
+      <label v-if="accounts.length" class="field">
+        <span class="field-label">Account (optional)</span>
+        <select v-model="form.account_id" class="field-select">
+          <option value="">Unassigned</option>
+          <option v-for="account in accounts" :key="account.id" :value="account.id">
+            {{ account.name }} · {{ money(account.current_balance_minor, account.currency) }}
+          </option>
+        </select>
+        <span class="field-hint">Assigned transactions update the account balance automatically.</span>
+      </label>
 
       <label class="field">
         <span class="field-label">Note</span>
@@ -111,6 +122,7 @@ import { useFormat } from 'src/composables/useFormat'
 import { suggestCategory } from 'src/utils/categorizer'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { saveTransaction } from 'src/services/FinanceService'
+import { listAccounts } from 'src/services/AccountService'
 
 const RECURRING_OPTIONS = [
   { value: 'daily', label: 'Every day' },
@@ -130,13 +142,18 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
-const { settings } = useFormat()
+const { settings, money } = useFormat()
 const saving = ref(false)
 const error = ref('')
 const categories = reactive({ expense: [], income: [] })
+const accounts = ref([])
 const form = reactive(blankForm())
 
 const isGenerated = computed(() => Boolean(props.transaction?.parent_id))
+const amountCurrency = computed(() => {
+  const account = accounts.value.find(item => Number(item.id) === Number(form.account_id))
+  return account?.currency || props.transaction?.currency || settings.currency || 'PHP'
+})
 const currentCategories = computed(() => {
   const list = categories[form.type] || []
   if (list.length) return list
@@ -168,6 +185,7 @@ function blankForm() {
     category: props.defaultType === 'income' ? 'Salary' : 'Food',
     transaction_date: todayISO(),
     note: '',
+    account_id: '',
     is_recurring: false,
     recurrence: 'monthly'
   }
@@ -183,6 +201,7 @@ function fillForm() {
       category: tx.category || (tx.type === 'income' ? 'Salary' : 'Food'),
       transaction_date: tx.transaction_date || todayISO(),
       note: tx.note || '',
+      account_id: tx.account_id ?? '',
       is_recurring: Boolean(Number(tx.is_recurring)),
       recurrence: ['daily', 'weekly', 'monthly'].includes(tx.recurrence) ? tx.recurrence : 'monthly'
     })
@@ -219,6 +238,7 @@ async function submit() {
       {
         ...form,
         amount,
+        account_id: form.account_id ? Number(form.account_id) : null,
         recurrence: form.is_recurring ? form.recurrence : 'none',
         parent_id: props.transaction?.parent_id ?? null
       },
@@ -248,12 +268,14 @@ watch(
     error.value = ''
     saving.value = false
     try {
-      const [expense, income] = await Promise.all([
+      const [expense, income, accountRows] = await Promise.all([
         listCategories('finance_expense'),
-        listCategories('finance_income')
+        listCategories('finance_income'),
+        listAccounts({ includeArchived: false })
       ])
       categories.expense = expense
       categories.income = income
+      accounts.value = accountRows
     } catch {
       // Keep the fallback category suggestions.
     }

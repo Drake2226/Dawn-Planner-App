@@ -8,9 +8,9 @@
       </template>
     </PageHeader>
 
-    <SegmentedControl v-model="activeTab" :options="tabOptions" aria-label="Finance tabs" style="margin-bottom: 14px" />
+    <SegmentedControl v-model="activeTab" :options="tabOptions" aria-label="Finance sections" class="finance-tabs" />
 
-    <div class="month-nav" style="margin-bottom: 14px">
+    <div v-if="showMonthNav" class="month-nav">
       <button type="button" class="icon-btn icon-btn--sm" aria-label="Previous month" @click="shiftMonth(-1)">
         <ChevronLeft :size="18" />
       </button>
@@ -29,16 +29,31 @@
 
     <template v-else>
       <!-- OVERVIEW -->
-      <template v-if="activeTab === 'Overview'">
-        <div class="overview-grid">
-          <ClayCard padding="md">
-            <p class="eyebrow">Balance</p>
-            <p class="hero-number" :style="{ color: summary.balance >= 0 ? 'var(--mint-strong)' : 'var(--warning)' }">{{ money(summary.balance) }}</p>
-            <p class="tiny">{{ summary.balance >= 0 ? 'You are in the green' : 'Expenses exceed income' }}</p>
-            <ProgressBar :value="summary.budgetUsedPercent" :height="8" color="var(--lavender)" style="margin-top: 10px" />
-            <p class="tiny" style="margin-top: 6px">
-              Budget used: {{ Math.round(summary.budgetUsedPercent) }}% · Remaining {{ money(summary.remainingBudget) }}
-            </p>
+      <div v-if="activeTab === 'Overview'" class="overview-layout">
+        <div class="overview-main">
+          <ClayCard padding="md" class="balance-card">
+            <div class="balance-card__head">
+              <div class="grow">
+                <p class="eyebrow">Monthly balance</p>
+                <p class="hero-number" :class="summary.balance >= 0 ? 'positive' : 'negative'">{{ money(summary.balance) }}</p>
+                <p class="tiny">{{ summary.balance >= 0 ? 'You are in the green this month' : 'Expenses exceed income this month' }}</p>
+              </div>
+              <ProgressRing
+                :value="summary.budgetUsedPercent"
+                :size="78"
+                :stroke="8"
+                color="var(--lavender)"
+                aria-label="Budget used"
+              />
+            </div>
+            <div class="balance-card__budget">
+              <div class="row-between">
+                <span class="tiny strong">Budget used</span>
+                <span class="tiny">{{ money(summary.budget) }}</span>
+              </div>
+              <ProgressBar :value="summary.budgetUsedPercent" :height="8" color="var(--lavender)" />
+              <p class="tiny">Remaining {{ money(summary.remainingBudget) }}</p>
+            </div>
           </ClayCard>
 
           <div class="stat-grid">
@@ -47,152 +62,243 @@
             <StatTile label="Savings rate" :value="`${Math.round(summary.savingsRate)}%`" tone="sky" />
             <StatTile label="Budget" :value="money(summary.budget)" tone="butter" />
           </div>
+        </div>
 
-          <ClayCard padding="md">
-            <div class="row-between" style="margin-bottom: 8px">
+        <ClayCard padding="md" class="overview-chart">
+          <div class="row-between chart-head">
+            <div>
+              <p class="eyebrow">This month</p>
               <h2 class="section-title">Spending breakdown</h2>
-              <button type="button" class="text-link" @click="activeTab = 'Transactions'">View transactions</button>
             </div>
-            <ClayChart v-if="breakdown.length" type="doughnut" :data="breakdownChartData" height="220" aria-label="Expense breakdown chart" />
-            <EmptyState v-else :icon="PieChart" title="No spending yet" text="Record an expense to see where your money goes." />
-          </ClayCard>
+            <button type="button" class="text-link" @click="activeTab = 'Transactions'">
+              Transactions <ChevronRight :size="14" />
+            </button>
+          </div>
+          <ClayChart
+            v-if="breakdown.length"
+            type="doughnut"
+            :data="breakdownChartData"
+            height="220"
+            aria-label="Expense breakdown chart"
+          />
+          <EmptyState
+            v-else
+            :icon="PieChart"
+            title="No spending yet"
+            text="Record an expense to see where your money goes."
+          />
+        </ClayCard>
 
-          <ClayCard padding="md">
-            <div class="row-between" style="margin-bottom: 8px">
-              <h2 class="section-title">Savings goals</h2>
-              <button type="button" class="text-link" @click="activeTab = 'Savings'">Manage</button>
+        <ClayCard padding="md" class="overview-tools">
+          <div class="row-between tools-head">
+            <div>
+              <p class="eyebrow">Toolbox</p>
+              <h2 class="section-title">Manage your money</h2>
             </div>
-            <div v-if="savingsGoals.length" class="stack-sm">
-              <div v-for="goal in savingsGoals.slice(0, 4)" :key="goal.id" class="savings-row">
-                <div class="grow">
-                  <p class="list-title">{{ goal.title }}</p>
-                  <p class="tiny">{{ money(goal.current_amount) }} of {{ money(goal.target_amount) }}</p>
-                  <ProgressBar :value="goalPercent(goal)" :height="6" color="var(--mint)" style="margin-top: 6px" />
-                </div>
-                <span class="badge">{{ Math.round(goalPercent(goal)) }}%</span>
+            <span class="tiny">On this device</span>
+          </div>
+          <div class="tool-groups">
+            <section
+              v-for="group in moneyToolGroups"
+              :key="group.id"
+              class="tool-group"
+              :aria-labelledby="`tool-group-${group.id}`"
+            >
+              <p :id="`tool-group-${group.id}`" class="tool-group__label">{{ group.title }}</p>
+              <div class="tool-grid">
+                <button
+                  v-for="tool in group.tools"
+                  :key="tool.path"
+                  type="button"
+                  class="tool-btn"
+                  :aria-label="`Open ${tool.name}`"
+                  @click="router.push(tool.path)"
+                >
+                  <span class="icon-bubble icon-bubble--sm" :class="`tone-${tool.tone}`">
+                    <component :is="tool.icon" :size="18" />
+                  </span>
+                  <span class="tool-name">{{ tool.shortName }}</span>
+                </button>
               </div>
-            </div>
-            <EmptyState v-else :icon="PiggyBank" title="No savings goals" text="Add a goal to start tracking." action-label="Add goal" @action="openSavingsSheet()" />
-          </ClayCard>
+            </section>
+          </div>
+        </ClayCard>
+      </div>
 
-          <ClayCard v-if="recurring.length" padding="md">
-            <h2 class="section-title" style="margin-bottom: 8px">Recurring transactions</h2>
-            <div class="stack-sm">
-              <div v-for="tx in recurring" :key="tx.id" class="recurring-row">
-                <div class="grow">
-                  <p class="list-title">{{ tx.category }}</p>
-                  <p class="tiny">{{ money(tx.amount) }} · next {{ money(tx.next_date) ? fmtShortDate(tx.next_date) : '' }}</p>
-                </div>
-                <button type="button" class="icon-btn icon-btn--sm" aria-label="Edit recurring transaction" @click="openTransaction(tx)">
+      <!-- TRANSACTIONS -->
+      <section v-else-if="activeTab === 'Transactions'" class="tab-section">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">{{ monthLabel }}</p>
+            <h2 class="section-title">Transactions</h2>
+          </div>
+          <span class="badge">{{ filteredTransactions.length }}</span>
+        </div>
+
+        <div class="filter-panel">
+          <div class="filter-chips" role="group" aria-label="Filter transactions by type">
+            <button
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': transactionFilter === 'all' }"
+              :aria-pressed="transactionFilter === 'all'"
+              @click="transactionFilter = 'all'"
+            >All</button>
+            <button
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': transactionFilter === 'income' }"
+              :aria-pressed="transactionFilter === 'income'"
+              @click="transactionFilter = 'income'"
+            >Income</button>
+            <button
+              type="button"
+              class="chip"
+              :class="{ 'chip--active': transactionFilter === 'expense' }"
+              :aria-pressed="transactionFilter === 'expense'"
+              @click="transactionFilter = 'expense'"
+            >Expense</button>
+          </div>
+          <label class="search-box">
+            <span class="sr-only">Search transactions</span>
+            <Search :size="17" class="search-box__icon" aria-hidden="true" />
+            <input
+              v-model="searchTerm"
+              class="field-input search-box__input"
+              type="search"
+              placeholder="Search note or category…"
+            />
+          </label>
+        </div>
+
+        <div v-if="filteredTransactions.length" class="stack-sm">
+          <ClayCard v-for="tx in filteredTransactions" :key="tx.id" padding="sm" class="tx-card">
+            <div class="row-between tx-row">
+              <div class="grow">
+                <p class="list-title">{{ money(tx.amount) }}</p>
+                <p class="list-sub">{{ tx.category }} · {{ fmtShortDate(tx.transaction_date) }}</p>
+                <p v-if="tx.note" class="tiny">{{ tx.note }}</p>
+              </div>
+              <div class="tx-actions">
+                <button type="button" class="icon-btn icon-btn--sm" aria-label="Edit transaction" @click="openTransaction(tx)">
                   <Pencil :size="16" />
+                </button>
+                <button type="button" class="icon-btn icon-btn--sm" aria-label="Delete transaction" @click="deleteTransaction(tx.id)">
+                  <Trash2 :size="16" />
                 </button>
               </div>
             </div>
           </ClayCard>
         </div>
-      </template>
-
-      <!-- INSIGHTS -->
-      <template v-if="activeTab === 'Insights'">
-        <BudgetInsights :month="selectedMonth" />
-      </template>
-
-      <!-- TRANSACTIONS -->
-      <template v-if="activeTab === 'Transactions'">
-        <div class="transactions-section">
-          <div class="chip-row wrap" style="margin-bottom: 10px">
-            <button type="button" class="chip" :class="{ 'chip--active': transactionFilter === 'all' }" @click="transactionFilter = 'all'">All</button>
-            <button type="button" class="chip" :class="{ 'chip--active': transactionFilter === 'income' }" @click="transactionFilter = 'income'">Income</button>
-            <button type="button" class="chip" :class="{ 'chip--active': transactionFilter === 'expense' }" @click="transactionFilter = 'expense'">Expense</button>
-            <label class="field grow" style="margin: 0">
-              <span class="sr-only">Search transactions</span>
-              <input v-model="searchTerm" class="field-input" type="search" placeholder="Search note or category…" />
-            </label>
-          </div>
-
-          <div v-if="filteredTransactions.length" class="stack">
-            <ClayCard v-for="tx in filteredTransactions" :key="tx.id" padding="sm">
-              <div class="row-between">
-                <div class="grow">
-                  <p class="list-title">{{ money(tx.amount) }}</p>
-                  <p class="list-sub">{{ tx.category }} · {{ fmtShortDate(tx.transaction_date) }}</p>
-                  <p v-if="tx.note" class="tiny">{{ tx.note }}</p>
-                </div>
-                <div class="row" style="gap: 6px">
-                  <button type="button" class="icon-btn icon-btn--sm" aria-label="Edit transaction" @click="openTransaction(tx)">
-                    <Pencil :size="16" />
-                  </button>
-                  <button type="button" class="icon-btn icon-btn--sm" aria-label="Delete transaction" @click="deleteTransaction(tx.id)">
-                    <Trash2 :size="16" />
-                  </button>
-                </div>
-              </div>
-            </ClayCard>
-          </div>
-          <EmptyState v-else :icon="ReceiptText" title="No transactions" text="Nothing matches in this month." action-label="Add transaction" @action="openTransaction()" />
-        </div>
-      </template>
+        <ClayCard v-else padding="lg">
+          <EmptyState
+            :icon="ReceiptText"
+            title="No transactions"
+            text="Nothing matches in this month."
+            action-label="Add transaction"
+            @action="openTransaction()"
+          />
+        </ClayCard>
+      </section>
 
       <!-- BUDGETS -->
-      <template v-if="activeTab === 'Budgets'">
-        <div class="budgets-section">
-          <ClayCard padding="md">
-            <div class="row-between" style="margin-bottom: 10px">
-              <h2 class="section-title">Monthly budgets</h2>
-              <button type="button" class="btn btn-soft btn-sm" @click="openBudgetSheet()">Add budget</button>
-            </div>
-            <div v-if="budgetRows.length" class="stack-sm">
-              <div v-for="budget in budgetRows" :key="budget.category" class="budget-row">
-                <div class="row-between" style="margin-bottom: 4px">
-                  <p class="list-title">{{ budget.category }}</p>
-                  <span class="tiny">{{ Math.round(budget.usedPercent) }}%</span>
-                </div>
-                <ProgressBar :value="budget.usedPercent" :height="8" color="var(--lavender)" />
-                <p class="tiny" style="margin-top: 4px">
-                  {{ money(budget.spent) }} of {{ money(budget.amount) }} · Remaining {{ money(budget.remaining) }}
-                </p>
-                <div class="row" style="gap: 6px; margin-top: 6px">
-                  <button type="button" class="text-link tiny" @click="openBudgetSheet(budget)">Edit</button>
-                  <button type="button" class="text-link tiny" style="color: var(--warning)" @click="deleteBudget(budget.category)">Remove</button>
-                </div>
-              </div>
-            </div>
-            <EmptyState v-else :icon="Wallet" title="No budgets yet" text="Add a monthly budget to track spending." action-label="Add budget" @action="openBudgetSheet()" />
-          </ClayCard>
-        </div>
-      </template>
-
-      <!-- SAVINGS -->
-      <template v-if="activeTab === 'Savings'">
-        <div class="savings-section">
-          <div v-if="savingsGoals.length" class="stack">
-            <ClayCard v-for="goal in savingsGoals" :key="goal.id" padding="md">
-              <div class="row-between" style="margin-bottom: 8px">
-                <div class="grow">
-                  <p class="eyebrow">{{ goal.title }}</p>
-                  <p class="list-title">{{ money(goal.current_amount) }} of {{ money(goal.target_amount) }}</p>
-                  <p class="tiny" v-if="goal.target_date">Target {{ fmtShortDate(goal.target_date) }}</p>
-                </div>
-                <ProgressRing :value="goalPercent(goal)" :size="68" :stroke="7" color="var(--clay)" aria-label="Savings goal progress" />
-              </div>
-              <ProgressBar :value="goalPercent(goal)" :height="8" color="var(--mint)" />
-              <div class="row" style="gap: 8px; margin-top: 10px">
-                <button type="button" class="btn btn-soft btn-sm" @click="addToSavings(goal.id, 100)">+100</button>
-                <button type="button" class="btn btn-soft btn-sm" @click="addToSavings(goal.id, 500)">+500</button>
-                <button type="button" class="btn btn-ghost btn-sm" @click="openSavingsSheet(goal)">Edit</button>
-                <button type="button" class="btn btn-danger btn-sm" @click="deleteSavingsGoal(goal.id)">Delete</button>
-              </div>
-            </ClayCard>
+      <section v-else-if="activeTab === 'Budgets'" class="tab-section">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">{{ monthLabel }}</p>
+            <h2 class="section-title">Monthly budgets</h2>
           </div>
-          <ClayCard v-else padding="lg">
-            <EmptyState :icon="PiggyBank" title="No savings goals" text="Add a savings goal to start tracking." action-label="Add goal" @action="openSavingsSheet()" />
-          </ClayCard>
-
-          <button type="button" class="btn btn-soft btn-block" style="margin-top: 12px" @click="openSavingsSheet()">
-            Add savings goal
+          <button type="button" class="btn btn-soft btn-sm" @click="openBudgetSheet()">
+            <Plus :size="15" /> Add budget
           </button>
         </div>
-      </template>
+
+        <div v-if="budgetRows.length" class="stack-sm">
+          <ClayCard v-for="budget in budgetRows" :key="budget.category" padding="sm" class="budget-card">
+            <div class="row-between budget-card__head">
+              <div class="grow">
+                <p class="list-title">{{ budget.category }}</p>
+                <p class="tiny">{{ money(budget.spent) }} of {{ money(budget.amount) }}</p>
+              </div>
+              <span class="budget-percent">{{ Math.round(budget.usedPercent) }}%</span>
+            </div>
+            <ProgressBar :value="budget.usedPercent" :height="8" color="var(--lavender)" />
+            <div class="row-between budget-card__foot">
+              <span class="tiny">Remaining {{ money(budget.remaining) }}</span>
+              <div class="budget-actions">
+                <button type="button" class="text-link" @click="openBudgetSheet(budget)">Edit</button>
+                <button type="button" class="text-link danger-link" @click="deleteBudget(budget.category)">Remove</button>
+              </div>
+            </div>
+          </ClayCard>
+        </div>
+        <ClayCard v-else padding="lg">
+          <EmptyState
+            :icon="Wallet"
+            title="No budgets yet"
+            text="Add a monthly budget to track spending."
+            action-label="Add budget"
+            @action="openBudgetSheet()"
+          />
+        </ClayCard>
+      </section>
+
+      <!-- SAVINGS -->
+      <section v-else-if="activeTab === 'Savings'" class="tab-section">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">Goals</p>
+            <h2 class="section-title">Savings goals</h2>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" @click="openSavingsSheet()">
+            <Plus :size="15" /> Add goal
+          </button>
+        </div>
+
+        <div v-if="savingsGoals.length" class="stack-sm">
+          <ClayCard v-for="goal in savingsGoals" :key="goal.id" padding="md" class="savings-card">
+            <div class="row-between savings-card__head">
+              <div class="grow">
+                <p class="eyebrow">{{ goal.title }}</p>
+                <p class="list-title">{{ money(goal.current_amount) }} of {{ money(goal.target_amount) }}</p>
+                <p v-if="goal.target_date" class="tiny">Target {{ fmtShortDate(goal.target_date) }}</p>
+              </div>
+              <ProgressRing
+                :value="goalPercent(goal)"
+                :size="64"
+                :stroke="7"
+                color="var(--clay)"
+                :aria-label="`${goal.title} progress`"
+              />
+            </div>
+            <ProgressBar :value="goalPercent(goal)" :height="8" color="var(--mint)" />
+            <div class="savings-card__actions">
+              <div class="quick-add">
+                <button type="button" class="chip" @click="addToSavings(goal.id, 100)">+100</button>
+                <button type="button" class="chip" @click="addToSavings(goal.id, 500)">+500</button>
+              </div>
+              <div class="manage-actions">
+                <button type="button" class="btn btn-ghost btn-sm" @click="openSavingsSheet(goal)">Edit</button>
+                <button type="button" class="btn btn-ghost btn-sm danger-link" @click="deleteSavingsGoal(goal.id)">Delete</button>
+              </div>
+            </div>
+          </ClayCard>
+        </div>
+        <ClayCard v-else padding="lg">
+          <EmptyState
+            :icon="PiggyBank"
+            title="No savings goals"
+            text="Add a savings goal to start tracking."
+            action-label="Add goal"
+            @action="openSavingsSheet()"
+          />
+        </ClayCard>
+      </section>
+
+      <!-- INSIGHTS -->
+      <section v-else-if="activeTab === 'Insights'" class="tab-section">
+        <BudgetInsights :month="selectedMonth" />
+      </section>
     </template>
 
     <!-- Transaction editor -->
@@ -258,8 +364,10 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  Plus, ChevronLeft, ChevronRight, PieChart, PiggyBank, Pencil, Trash2, ReceiptText, Wallet, RefreshCw
+  Plus, ChevronLeft, ChevronRight, PieChart, PiggyBank, Pencil, Trash2, ReceiptText, Wallet, Search,
+  Landmark, Repeat, Scale, TrendingUp, ScanLine, RotateCcw, Calculator
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -273,9 +381,8 @@ import ProgressRing from 'src/components/ProgressRing.vue'
 import TransactionSheet from 'src/components/TransactionSheet.vue'
 import BudgetInsights from 'src/components/BudgetInsights.vue'
 import { useUiStore } from 'src/stores/ui'
-import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
-import { todayISO, shiftMonth as shiftMonthUtil } from 'src/utils/dates'
+import { todayISO } from 'src/utils/dates'
 import { formatShortDate as fmtShortDate } from 'src/utils/dates'
 import { getMonthFinance } from 'src/services/FinanceService'
 import { saveTransaction, deleteTransactionById } from 'src/services/FinanceService'
@@ -283,11 +390,41 @@ import { saveBudget, deleteBudgetById } from 'src/services/FinanceService'
 import { saveSavingsGoal, deleteSavingsGoalById, addToSavings as addToSavingsAmount } from 'src/services/FinanceService'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 
+const router = useRouter()
 const ui = useUiStore()
-const settings = useSettingsStore()
 const { money } = useFormat()
 
-const tabOptions = ['Overview', 'Insights', 'Transactions', 'Budgets', 'Savings']
+const moneyToolGroups = [
+  {
+    id: 'spending',
+    title: 'Spending & bills',
+    tools: [
+      { path: '/finance/bills', name: 'Recurring Bills', shortName: 'Bills', icon: ReceiptText, tone: 'butter' },
+      { path: '/finance/subscriptions', name: 'Subscriptions', shortName: 'Subscriptions', icon: Repeat, tone: 'lavender' },
+      { path: '/finance/receipts', name: 'Receipt Scanner', shortName: 'Receipts', icon: ScanLine, tone: 'butter' }
+    ]
+  },
+  {
+    id: 'management',
+    title: 'Money management',
+    tools: [
+      { path: '/finance/accounts', name: 'Accounts & Wallets', shortName: 'Accounts', icon: Wallet, tone: 'mint' },
+      { path: '/finance/forecast', name: 'Cash Flow Forecast', shortName: 'Forecast', icon: TrendingUp, tone: 'peach' },
+      { path: '/finance/simulator', name: 'Financial Simulator', shortName: 'Simulator', icon: Calculator, tone: 'lavender' }
+    ]
+  },
+  {
+    id: 'wealth',
+    title: 'Budgets & wealth',
+    tools: [
+      { path: '/finance/rollover', name: 'Budget Rollover', shortName: 'Rollover', icon: RotateCcw, tone: 'mint' },
+      { path: '/finance/debts', name: 'Debt Manager', shortName: 'Debts', icon: Landmark, tone: 'rose' },
+      { path: '/finance/net-worth', name: 'Net Worth', shortName: 'Net worth', icon: Scale, tone: 'sky' }
+    ]
+  }
+]
+
+const tabOptions = ['Overview', 'Transactions', 'Budgets', 'Savings', 'Insights']
 const activeTab = ref('Overview')
 const selectedMonth = ref(todayISO().slice(0, 7))
 const loading = ref(true)
@@ -296,7 +433,6 @@ const transactions = ref([])
 const budgetRows = ref([])
 const breakdown = ref([])
 const savingsGoals = ref([])
-const recurring = ref([])
 
 const transactionFilter = ref('all')
 const searchTerm = ref('')
@@ -312,6 +448,9 @@ const savingsSheetOpen = ref(false)
 const savingsSaving = ref(false)
 const editingSavingsGoal = ref(null)
 const savingsForm = reactive({ title: '', target_amount: 0, current_amount: 0, target_date: '', note: '' })
+
+const monthTabs = ['Overview', 'Transactions', 'Budgets', 'Insights']
+const showMonthNav = computed(() => monthTabs.includes(activeTab.value))
 
 const filteredTransactions = computed(() => {
   let list = transactions.value
@@ -354,7 +493,6 @@ async function loadMonth({ silent = false } = {}) {
     summary.value = data.summary
     breakdown.value = data.breakdown
     savingsGoals.value = data.savingsGoals
-    recurring.value = data.transactions.filter(tx => Number(tx.is_recurring) === 1 && tx.next_date)
     try {
       const expenseCategories = await listCategories('finance_expense')
       budgetCategories.value = ['Overall', ...new Set(expenseCategories.map(c => c.name))]
@@ -490,10 +628,16 @@ onMounted(() => loadMonth())
 </script>
 
 <style scoped>
+.finance-tabs {
+  margin-bottom: 12px;
+}
+
 .month-nav {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 14px;
+  padding: 0 2px;
 }
 
 .cal-period-label {
@@ -502,38 +646,144 @@ onMounted(() => loadMonth())
   line-height: 1.25;
 }
 
-.overview-grid {
+.overview-layout {
   display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+.overview-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.balance-card__head {
+  display: flex;
+  align-items: center;
   gap: 14px;
 }
 
 .hero-number {
-  font-size: 2.2rem;
+  font-size: 2.15rem;
   font-weight: 800;
   line-height: 1.05;
+  letter-spacing: -0.02em;
   margin: 4px 0 2px;
+  overflow-wrap: anywhere;
+}
+
+.balance-card__budget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
 }
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-.savings-row,
-.recurring-row,
-.budget-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.chart-head {
+  align-items: flex-start;
+  margin-bottom: 10px;
 }
 
-.transactions-section,
-.budgets-section,
-.savings-section {
+.overview-chart,
+.overview-tools {
+  min-width: 0;
+}
+
+.tools-head {
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.tool-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.tool-group {
+  min-width: 0;
+}
+
+.tool-group__label {
+  margin: 0 2px 7px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tool-btn {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 86px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--surface-muted);
+  box-shadow: var(--clay-inset);
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tool-btn:active {
+  transform: translateY(1px);
+  box-shadow: var(--clay-pressed);
+}
+
+.tool-name {
+  max-width: 100%;
+  font-size: 0.73rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  padding: 0 2px;
+}
+
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .chip-row {
@@ -544,7 +794,7 @@ onMounted(() => loadMonth())
 
 .chip {
   font-size: 0.76rem;
-  padding: 6px 12px;
+  padding: 7px 13px;
   border-radius: 20px;
   background: var(--surface-muted);
   color: var(--text);
@@ -556,6 +806,101 @@ onMounted(() => loadMonth())
 .chip--active {
   background: var(--clay);
   color: var(--tone-ink);
+}
+
+.search-box {
+  position: relative;
+  display: block;
+}
+
+.search-box__icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+.search-box__input {
+  padding-left: 40px;
+}
+
+.tx-row {
+  align-items: flex-start;
+}
+
+.tx-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.budget-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.budget-card__head {
+  align-items: flex-start;
+}
+
+.budget-percent {
+  flex-shrink: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.budget-card__foot {
+  align-items: center;
+}
+
+.budget-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.budget-actions .text-link {
+  font-size: 0.78rem;
+}
+
+.danger-link {
+  color: var(--danger) !important;
+}
+
+.savings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.savings-card__head {
+  align-items: center;
+}
+
+.savings-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.quick-add,
+.manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.manage-actions .btn {
+  padding: 0 10px;
 }
 
 .page-loading {
@@ -580,5 +925,37 @@ onMounted(() => loadMonth())
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (min-width: 900px) {
+  .tool-groups {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 960px) {
+  .overview-layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+
+  .overview-main {
+    grid-column: 1;
+  }
+
+  .overview-chart {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .overview-tools {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1200px) {
+  .overview-main .stat-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 </style>

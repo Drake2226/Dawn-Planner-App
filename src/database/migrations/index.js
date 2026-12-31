@@ -1,10 +1,46 @@
-import { execute, query, run } from 'src/database/connection'
+import { execute, query, run, transaction } from 'src/database/connection'
 import { INDEX_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from 'src/database/schema/schema'
 import {
   BUDGET_INDEX_STATEMENTS,
   BUDGET_SCHEMA_STATEMENTS,
   INTEGRATION_SEED_STATEMENTS
 } from 'src/database/schema/budgetSchema'
+import {
+  BILL_STATEMENTS,
+  CORE_FINANCE_STATEMENTS,
+  DEBT_STATEMENTS,
+  NET_WORTH_STATEMENTS,
+  RECEIPT_STATEMENTS,
+  RECURRING_BILLS_V8_REBUILD,
+  ROLLOVER_ALTERS,
+  ROLLOVER_STATEMENTS,
+  SIMULATOR_STATEMENTS,
+  SUBSCRIPTION_STATEMENTS,
+  TRANSACTIONS_V6_REBUILD
+} from 'src/database/schema/financeSchema'
+
+async function swapRebuiltTable({ newTable, oldTable, columns, selectSql, indexes = [] }) {
+  await execute('PRAGMA foreign_keys = OFF')
+  try {
+    await transaction(async () => {
+      await execute(`INSERT INTO ${newTable} (${columns.join(', ')}) ${selectSql}`)
+      const oldCount = await query(`SELECT COUNT(*) AS total FROM ${oldTable}`)
+      const newCount = await query(`SELECT COUNT(*) AS total FROM ${newTable}`)
+      if (Number(oldCount[0]?.total ?? -1) !== Number(newCount[0]?.total ?? -2)) {
+        throw new Error(`Schema rebuild row count mismatch for ${oldTable}.`)
+      }
+      await execute(`DROP TABLE ${oldTable}`)
+      await execute(`ALTER TABLE ${newTable} RENAME TO ${oldTable}`)
+      for (const statement of indexes) await execute(statement)
+      const violations = await query('PRAGMA foreign_key_check')
+      if (violations.length) {
+        throw new Error(`Schema rebuild for ${oldTable} left foreign key violations.`)
+      }
+    })
+  } finally {
+    await execute('PRAGMA foreign_keys = ON')
+  }
+}
 
 // Each migration is applied once, in order, and the version is stored in PRAGMA user_version.
 export const migrations = [
@@ -145,6 +181,71 @@ export const migrations = [
         await run('INSERT INTO kanban_columns (name, position, color, tone, is_default, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', ['Completed', 4, '#A97862', 'peach', 0, now, now])
       }
     }
+  },
+  {
+    version: 6,
+    name: 'finance_ledger_foundation',
+    statements: CORE_FINANCE_STATEMENTS,
+    async run() {
+      await swapRebuiltTable(TRANSACTIONS_V6_REBUILD)
+    }
+  },
+  {
+    version: 7,
+    name: 'debt_manager',
+    statements: DEBT_STATEMENTS
+  },
+  {
+    version: 8,
+    name: 'billing_occurrences',
+    statements: BILL_STATEMENTS,
+    async run() {
+      await swapRebuiltTable(RECURRING_BILLS_V8_REBUILD)
+    }
+  },
+  {
+    version: 9,
+    name: 'subscriptions',
+    statements: SUBSCRIPTION_STATEMENTS
+  },
+  {
+    version: 10,
+    name: 'net_worth_and_forecast',
+    statements: NET_WORTH_STATEMENTS,
+    async run() {
+      await run(
+        `INSERT OR IGNORE INTO forecast_assumptions (id, currency, updated_at) VALUES (1, 'PHP', ?)`,
+        [new Date().toISOString()]
+      )
+    }
+  },
+  {
+    version: 11,
+    name: 'receipts',
+    statements: RECEIPT_STATEMENTS
+  },
+  {
+    version: 12,
+    name: 'budget_rollover',
+    statements: ROLLOVER_STATEMENTS,
+    async run() {
+      const info = await query('PRAGMA table_info(budgets)')
+      const existing = new Set(info.map(row => row.name))
+      for (const item of ROLLOVER_ALTERS) {
+        if (!existing.has(item.column)) {
+          await execute(`ALTER TABLE budgets ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      await execute(
+        `UPDATE budgets SET base_amount_minor = CAST(ROUND(amount * 100) AS INTEGER)
+         WHERE base_amount_minor IS NULL`
+      )
+    }
+  },
+  {
+    version: 13,
+    name: 'financial_simulator',
+    statements: SIMULATOR_STATEMENTS
   }
 ]
 
@@ -159,7 +260,8 @@ export async function getSchemaVersion() {
 }
 
 export async function runMigrations() {
-  let current = await getSchemaVersion()
+  const from = await getSchemaVersion()
+  let current = from
   const applied = []
 
   for (const migration of [...migrations].sort((a, b) => a.version - b.version)) {
@@ -173,5 +275,5 @@ export async function runMigrations() {
     applied.push(migration.version)
   }
 
-  return { from: current, version: current, applied, target: 5 }
+  return { from, version: current, applied, target: SCHEMA_VERSION }
 }

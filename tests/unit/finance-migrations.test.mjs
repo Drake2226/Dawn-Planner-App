@@ -1,0 +1,300 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import initSqlJs from 'sql.js'
+import {
+  INDEX_STATEMENTS,
+  SCHEMA_STATEMENTS,
+  SCHEMA_VERSION,
+  TABLE_NAMES
+} from '../../src/database/schema/schema.js'
+import {
+  BUDGET_INDEX_STATEMENTS,
+  BUDGET_SCHEMA_STATEMENTS,
+  BUDGET_TABLE_NAMES
+} from '../../src/database/schema/budgetSchema.js'
+import {
+  BILL_STATEMENTS,
+  CORE_FINANCE_STATEMENTS,
+  DEBT_STATEMENTS,
+  FINANCE_TABLE_NAMES,
+  NET_WORTH_STATEMENTS,
+  RECEIPT_STATEMENTS,
+  RECURRING_BILLS_V8_REBUILD,
+  ROLLOVER_ALTERS,
+  ROLLOVER_STATEMENTS,
+  SIMULATOR_STATEMENTS,
+  SUBSCRIPTION_STATEMENTS,
+  TRANSACTIONS_V6_REBUILD
+} from '../../src/database/schema/financeSchema.js'
+
+const NOW = '2025-01-31T00:00:00.000Z'
+
+function rowsOf(db, sql) {
+  const result = db.exec(sql)
+  if (!result.length) return []
+  const { columns, values } = result[0]
+  return values.map(row => Object.fromEntries(columns.map((column, index) => [column, row[index]])))
+}
+
+function scalar(db, sql) {
+  const rows = rowsOf(db, sql)
+  const first = rows[0]
+  return first ? Object.values(first)[0] : undefined
+}
+
+// Mirrors swapRebuiltTable in src/database/migrations/index.js.
+function swapRebuiltTable(db, { newTable, oldTable, columns, selectSql, indexes = [] }) {
+  db.run('PRAGMA foreign_keys = OFF')
+  try {
+    db.run(`INSERT INTO ${newTable} (${columns.join(', ')}) ${selectSql}`)
+    const oldCount = Number(scalar(db, `SELECT COUNT(*) AS total FROM ${oldTable}`))
+    const newCount = Number(scalar(db, `SELECT COUNT(*) AS total FROM ${newTable}`))
+    assert.equal(newCount, oldCount, `row count preserved for ${oldTable}`)
+    db.run(`DROP TABLE ${oldTable}`)
+    db.run(`ALTER TABLE ${newTable} RENAME TO ${oldTable}`)
+    for (const statement of indexes) db.run(statement)
+    assert.deepEqual(rowsOf(db, 'PRAGMA foreign_key_check'), [])
+  } finally {
+    db.run('PRAGMA foreign_keys = ON')
+  }
+}
+
+function seedLegacyV5(db) {
+  for (const statement of [...SCHEMA_STATEMENTS, ...INDEX_STATEMENTS, ...BUDGET_SCHEMA_STATEMENTS, ...BUDGET_INDEX_STATEMENTS]) {
+    db.run(statement)
+  }
+  db.run('PRAGMA user_version = 5')
+
+  // Legacy transactions (v1 schema: REAL amount, income/expense only, no minor units).
+  db.run(
+    `INSERT INTO transactions
+      (id, type, amount, category, note, transaction_date, is_recurring, recurrence, next_date, parent_id, created_at, updated_at)
+     VALUES
+      (1, 'expense', 1234.56, 'Food', 'Groceries', '2025-01-10', 0, 'none', NULL, NULL, ?, ?),
+      (2, 'income', 2500, 'Income', 'Salary', '2025-01-15', 1, 'monthly', '2025-02-15', NULL, ?, ?)`,
+    [NOW, NOW, NOW, NOW]
+  )
+  // Legacy budgets (v1 schema: REAL amount, no base_amount_minor/currency).
+  db.run(
+    `INSERT INTO budgets (id, category, month, amount, created_at, updated_at)
+     VALUES (1, 'Food', '2025-01', 5000.25, ?, ?)`,
+    [NOW, NOW]
+  )
+  // Legacy recurring bill (v4 schema: limited frequency CHECK and no minor units).
+  db.run(
+    `INSERT INTO recurring_bills
+      (id, name, category, amount, provider, frequency, due_date, next_due_date, last_paid_date, active, notes, created_at, updated_at)
+     VALUES
+      (1, 'Electric', 'Bills', 1200.50, 'Meralco', 'monthly', '2025-01-18', '2025-02-18', '2025-01-18', 1, 'Main bill', ?, ?)`,
+    [NOW, NOW]
+  )
+}
+
+test('migrations 6-13 preserve legacy data and add the complete finance schema', async () => {
+  const SQL = await initSqlJs()
+  const db = new SQL.Database()
+  try {
+    seedLegacyV5(db)
+    assert.equal(Number(scalar(db, 'PRAGMA user_version')), 5)
+    // Before migration 6 the ledger only accepts income/expense.
+    assert.throws(() => {
+      db.run(`INSERT INTO transactions (type, amount, category, transaction_date, created_at, updated_at)
+              VALUES ('transfer', 1, 'Transfer', '2025-01-20', ?, ?)`, [NOW, NOW])
+    })
+
+    // Migration 6: ledger foundation + transactions rebuild.
+    for (const statement of CORE_FINANCE_STATEMENTS) db.run(statement)
+    swapRebuiltTable(db, TRANSACTIONS_V6_REBUILD)
+    db.run('PRAGMA user_version = 6')
+
+    const transactions = rowsOf(db, 'SELECT * FROM transactions ORDER BY id')
+    assert.equal(transactions.length, 2)
+    assert.equal(transactions[0].type, 'expense')
+    assert.equal(transactions[0].amount, 1234.56)
+    assert.equal(transactions[0].amount_minor, 123456)
+    assert.equal(transactions[0].currency, '')
+    assert.equal(transactions[0].account_id, null)
+    assert.equal(transactions[0].transfer_id, null)
+    assert.equal(transactions[0].source_type, 'manual')
+    assert.equal(transactions[0].source_id, null)
+    assert.equal(transactions[0].category, 'Food')
+    assert.equal(transactions[0].note, 'Groceries')
+    assert.equal(transactions[0].transaction_date, '2025-01-10')
+    assert.equal(transactions[0].is_recurring, 0)
+    assert.equal(transactions[0].recurrence, 'none')
+    assert.equal(transactions[0].voided_at, null)
+    assert.equal(transactions[0].created_at, NOW)
+    assert.equal(transactions[0].updated_at, NOW)
+
+    assert.equal(transactions[1].type, 'income')
+    assert.equal(transactions[1].amount, 2500)
+    assert.equal(transactions[1].amount_minor, 250000)
+    assert.equal(transactions[1].is_recurring, 1)
+    assert.equal(transactions[1].recurrence, 'monthly')
+    assert.equal(transactions[1].next_date, '2025-02-15')
+
+    // The rebuilt CHECK accepts transfer rows, and still rejects unknown types.
+    db.run(
+      `INSERT INTO transactions
+        (type, amount, amount_minor, currency, source_type, category, note, transaction_date, idempotency_key, created_at, updated_at)
+       VALUES ('transfer', 10, 1000, 'PHP', 'transfer', 'Transfer', 'Move funds', '2025-01-20', 'txn-key-1', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.equal(rowsOf(db, "SELECT * FROM transactions WHERE type = 'transfer'").length, 1)
+    assert.throws(() => {
+      db.run(`INSERT INTO transactions (type, amount, category, transaction_date, created_at, updated_at)
+              VALUES ('refund', 1, 'Other', '2025-01-20', ?, ?)`, [NOW, NOW])
+    })
+
+    // Idempotency keys are unique when present but multiple NULL/empty keys are allowed.
+    assert.throws(() => {
+      db.run(`INSERT INTO transactions
+        (type, amount, amount_minor, currency, source_type, category, transaction_date, idempotency_key, created_at, updated_at)
+        VALUES ('expense', 1, 100, 'PHP', 'manual', 'Food', '2025-01-20', 'txn-key-1', ?, ?)`, [NOW, NOW])
+    })
+    db.run(`INSERT INTO transactions
+      (type, amount, amount_minor, currency, source_type, category, transaction_date, created_at, updated_at)
+      VALUES ('expense', 1, 100, 'PHP', 'manual', 'Food', '2025-01-20', ?, ?), ('expense', 2, 200, 'PHP', 'manual', 'Food', '2025-01-20', ?, ?)`,
+    [NOW, NOW, NOW, NOW])
+
+    // Migration 7: debts.
+    for (const statement of DEBT_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 7')
+
+    // Migration 8: billing occurrences + recurring_bills rebuild.
+    for (const statement of BILL_STATEMENTS) db.run(statement)
+    swapRebuiltTable(db, RECURRING_BILLS_V8_REBUILD)
+    db.run('PRAGMA user_version = 8')
+
+    const bills = rowsOf(db, 'SELECT * FROM recurring_bills ORDER BY id')
+    assert.equal(bills.length, 1)
+    assert.equal(bills[0].id, 1)
+    assert.equal(bills[0].name, 'Electric')
+    assert.equal(bills[0].category, 'Bills')
+    assert.equal(bills[0].amount, 1200.5)
+    assert.equal(bills[0].amount_minor, 120050)
+    assert.equal(bills[0].amount_type, 'fixed')
+    assert.equal(bills[0].currency, 'PHP')
+    assert.equal(bills[0].provider, 'Meralco')
+    assert.equal(bills[0].frequency, 'monthly')
+    assert.equal(bills[0].interval_count, 1)
+    assert.equal(bills[0].interval_unit, 'month')
+    assert.equal(bills[0].due_date, '2025-01-18')
+    assert.equal(bills[0].next_due_date, '2025-02-18')
+    assert.equal(bills[0].last_paid_date, '2025-01-18')
+    assert.equal(bills[0].end_date, null)
+    assert.equal(bills[0].account_id, null)
+    assert.equal(bills[0].autopay, 0)
+    assert.equal(bills[0].reminder_days, 0)
+    assert.equal(bills[0].reminder_enabled, 1)
+    assert.equal(bills[0].active, 1)
+    assert.equal(bills[0].archived, 0)
+    assert.equal(bills[0].notes, 'Main bill')
+
+    // The widened billing frequency CHECK accepts the new schedules.
+    db.run(
+      `INSERT INTO recurring_bills
+        (name, category, amount, amount_minor, frequency, interval_count, interval_unit, next_due_date, created_at, updated_at)
+       VALUES
+        ('Insurance', 'Bills', 600, 60000, 'semiannual', 1, 'month', '2025-06-01', ?, ?),
+        ('Water Filter', 'Bills', 75.50, 7550, 'custom', 2, 'week', '2025-02-01', ?, ?),
+        ('Daily Coffee', 'Food', 120, 12000, 'daily', 1, 'day', '2025-02-01', ?, ?),
+        ('Quarterly Tax', 'Bills', 900, 90000, 'quarterly', 1, 'month', '2025-04-01', ?, ?),
+        ('Annual Fee', 'Bills', 1500, 150000, 'yearly', 1, 'year', '2026-01-01', ?, ?)`,
+      [NOW, NOW, NOW, NOW, NOW, NOW, NOW, NOW, NOW, NOW]
+    )
+    assert.equal(
+      rowsOf(db, "SELECT name, frequency FROM recurring_bills WHERE name <> 'Electric' ORDER BY id").map(row => row.frequency).join(','),
+      'semiannual,custom,daily,quarterly,yearly'
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO recurring_bills (name, amount, amount_minor, frequency, next_due_date, created_at, updated_at)
+              VALUES ('Bad', 1, 100, 'hourly', '2025-02-01', ?, ?)`, [NOW, NOW])
+    })
+
+    // Migration 9: subscriptions.
+    for (const statement of SUBSCRIPTION_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 9')
+
+    // Migration 10: net worth and forecast, including the singleton assumptions row.
+    for (const statement of NET_WORTH_STATEMENTS) db.run(statement)
+    db.run(
+      `INSERT OR IGNORE INTO forecast_assumptions (id, currency, updated_at) VALUES (1, 'PHP', ?)`,
+      [NOW]
+    )
+    db.run('PRAGMA user_version = 10')
+    assert.equal(rowsOf(db, 'SELECT * FROM forecast_assumptions WHERE id = 1').length, 1)
+
+    // Migration 11: receipts.
+    for (const statement of RECEIPT_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 11')
+
+    // Migration 12: budget rollover plus additive budgets columns and backfill.
+    for (const statement of ROLLOVER_STATEMENTS) db.run(statement)
+    const budgetColumns = new Set(rowsOf(db, 'PRAGMA table_info(budgets)').map(row => row.name))
+    for (const item of ROLLOVER_ALTERS) {
+      if (!budgetColumns.has(item.column)) {
+        db.run(`ALTER TABLE budgets ADD COLUMN ${item.column} ${item.definition}`)
+      }
+    }
+    db.run(`UPDATE budgets SET base_amount_minor = CAST(ROUND(amount * 100) AS INTEGER) WHERE base_amount_minor IS NULL`)
+    db.run('PRAGMA user_version = 12')
+
+    const budgets = rowsOf(db, 'SELECT * FROM budgets WHERE id = 1')
+    assert.equal(budgets.length, 1)
+    assert.equal(budgets[0].amount, 5000.25)
+    assert.equal(budgets[0].base_amount_minor, 500025)
+    assert.equal(budgets[0].currency, 'PHP')
+    const recheckColumns = new Set(rowsOf(db, 'PRAGMA table_info(budgets)').map(row => row.name))
+    for (const item of ROLLOVER_ALTERS) assert.ok(recheckColumns.has(item.column))
+
+    // Migration 13: financial simulator scenarios.
+    for (const statement of SIMULATOR_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 13')
+
+    assert.equal(SCHEMA_VERSION, 13)
+    assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
+
+    // Every declared table (including the budget and finance tables) exists.
+    const existingTables = new Set(
+      rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map(row => row.name)
+    )
+    for (const table of TABLE_NAMES) assert.ok(existingTables.has(table), `missing table ${table}`)
+    for (const table of FINANCE_TABLE_NAMES) assert.ok(existingTables.has(table), `missing finance table ${table}`)
+    for (const table of BUDGET_TABLE_NAMES) assert.ok(existingTables.has(table), `missing budget table ${table}`)
+
+    // Backup compatibility: every table the backup layer iterates over is queryable.
+    assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)
+    for (const table of FINANCE_TABLE_NAMES) assert.ok(TABLE_NAMES.includes(table))
+    for (const table of TABLE_NAMES) {
+      const count = Number(scalar(db, `SELECT COUNT(*) AS total FROM "${table}"`))
+      assert.ok(Number.isFinite(count) && count >= 0, `could not count ${table}`)
+    }
+
+    // Schema integrity: no dangling references after both table rebuilds.
+    assert.deepEqual(rowsOf(db, 'PRAGMA foreign_key_check'), [])
+
+    // New finance tables enforce their constraints after all migrations run.
+    db.run(
+      `INSERT INTO financial_accounts (id, name, account_type, currency, created_at, updated_at)
+       VALUES (10, 'Wallet', 'cash', 'PHP', ?, ?), (11, 'Savings', 'savings', 'PHP', ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO account_transfers
+        (source_account_id, destination_account_id, amount_minor, currency, dest_amount_minor, dest_currency, transfer_date, created_at, updated_at)
+       VALUES (10, 11, 100, 'PHP', 100, 'PHP', '2025-01-20', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO account_transfers
+          (source_account_id, destination_account_id, amount_minor, currency, dest_amount_minor, dest_currency, transfer_date, created_at, updated_at)
+         VALUES (10, 10, 100, 'PHP', 100, 'PHP', '2025-01-20', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+  } finally {
+    db.close()
+  }
+})

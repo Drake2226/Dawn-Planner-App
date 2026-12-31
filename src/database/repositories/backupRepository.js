@@ -1,4 +1,4 @@
-import { query, runSet } from 'src/database/connection'
+import { execute, query, runSet, transaction } from 'src/database/connection'
 import { placeholders } from './helpers'
 import { SCHEMA_VERSION, TABLE_NAMES } from 'src/database/schema/schema'
 
@@ -67,6 +67,19 @@ export async function restoreDatabaseRows(payload) {
     }
   }
 
-  await runSet(items)
+  // Restores span mutually-referencing tables (transactions <-> accounts), so
+  // foreign keys are checked after a single atomic insert instead of per row.
+  await execute('PRAGMA foreign_keys = OFF')
+  try {
+    await transaction(async () => {
+      await runSet(items)
+      const violations = await query('PRAGMA foreign_key_check')
+      if (violations.length) {
+        throw new Error('This backup contains records with missing linked data.')
+      }
+    })
+  } finally {
+    await execute('PRAGMA foreign_keys = ON')
+  }
   return counts
 }

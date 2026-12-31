@@ -1,15 +1,16 @@
 import { insert, query, run } from 'src/database/connection'
 import { nowISO, updateById } from './helpers'
+import { fromMajor, normalizeCurrency, toMajor } from 'src/utils/money'
 
 const TX_COLUMNS = [
-  'type', 'amount', 'category', 'note', 'transaction_date', 'is_recurring', 'recurrence',
-  'next_date', 'parent_id'
+  'type', 'amount', 'amount_minor', 'currency', 'account_id', 'category', 'note', 'transaction_date',
+  'is_recurring', 'recurrence', 'next_date', 'parent_id', 'source_type', 'source_id', 'voided_at'
 ]
-const BUDGET_COLUMNS = ['category', 'month', 'amount']
+const BUDGET_COLUMNS = ['category', 'month', 'amount', 'base_amount_minor', 'currency']
 const SAVINGS_COLUMNS = ['title', 'target_amount', 'current_amount', 'target_date', 'color', 'icon', 'note']
 
 function buildTxFilter({ start = '', end = '', type = '', category = '', search = '' } = {}) {
-  const where = ['1 = 1']
+  const where = ["COALESCE(voided_at, '') = ''"]
   const values = []
   if (start) {
     where.push('transaction_date >= ?')
@@ -64,15 +65,22 @@ export async function getTransaction(id) {
 
 export async function createTransaction(data) {
   const now = nowISO()
+  const currency = data.currency ? normalizeCurrency(data.currency) : ''
+  const minor = data.amount_minor !== undefined && data.amount_minor !== null
+    ? Number(data.amount_minor)
+    : fromMajor(data.amount ?? 0, currency || 'PHP')
   return insert(
     `INSERT INTO transactions (
-      type, amount, category, note, transaction_date, is_recurring, recurrence, next_date, parent_id,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      type, amount, amount_minor, currency, account_id, transfer_id, transfer_direction,
+      source_type, source_id, category, note, transaction_date, is_recurring, recurrence, next_date,
+      parent_id, idempotency_key, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      data.type, Number(data.amount) || 0, data.category, data.note ?? '', data.transaction_date,
-      data.is_recurring ? 1 : 0, data.recurrence ?? 'none', data.next_date ?? null, data.parent_id ?? null,
-      now, now
+      data.type, currency ? toMajor(minor, currency) : Number(data.amount) || 0, minor, currency,
+      data.account_id ?? null, data.transfer_id ?? null, data.transfer_direction ?? null,
+      data.source_type ?? 'manual', data.source_id ?? null, data.category, data.note ?? '',
+      data.transaction_date, data.is_recurring ? 1 : 0, data.recurrence ?? 'none', data.next_date ?? null,
+      data.parent_id ?? null, data.idempotency_key ?? null, now, now
     ]
   )
 }
@@ -91,6 +99,7 @@ export async function getDueRecurringTransactions(today) {
   return query(
     `SELECT * FROM transactions
      WHERE is_recurring = 1 AND next_date IS NOT NULL AND next_date <= ?
+       AND COALESCE(voided_at, '') = ''
      ORDER BY next_date ASC, id ASC`,
     [today]
   )
@@ -113,12 +122,19 @@ export async function getBudget(category, month) {
   return rows[0] || null
 }
 
-export async function upsertBudget(category, month, amount) {
+export async function upsertBudget(category, month, amount, options = {}) {
   const now = nowISO()
+  const currency = normalizeCurrency(options.currency || 'PHP')
+  const minor = options.amount_minor !== undefined && options.amount_minor !== null
+    ? Number(options.amount_minor)
+    : fromMajor(amount, currency)
   await run(
-    `INSERT INTO budgets (category, month, amount, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(category, month) DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at`,
-    [category, month, Number(amount) || 0, now, now]
+    `INSERT INTO budgets (category, month, amount, base_amount_minor, currency, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(category, month) DO UPDATE SET
+       amount = excluded.amount, base_amount_minor = excluded.base_amount_minor,
+       currency = excluded.currency, updated_at = excluded.updated_at`,
+    [category, month, toMajor(minor, currency), minor, currency, now, now]
   )
   return getBudget(category, month)
 }

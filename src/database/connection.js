@@ -157,6 +157,16 @@ export async function runSet(items) {
   if (autoCommit) await persist()
 }
 
+// Serializes critical finance write flows. Unlike transaction(), this is safe to
+// await concurrently: overlapping callers wait their turn instead of joining.
+let exclusiveTail = Promise.resolve()
+export function runExclusive(work) {
+  const run = () => work()
+  const next = exclusiveTail.then(run, run)
+  exclusiveTail = next.then(() => undefined, () => undefined)
+  return next
+}
+
 // Runs multiple repository calls atomically. Nested calls join the outer transaction.
 export async function transaction(work) {
   if (transactionDepth > 0) return work()

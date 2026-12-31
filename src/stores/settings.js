@@ -72,6 +72,9 @@ export function defaultSettings() {
       habit: true,
       goal: true,
       water: true,
+      bill: true,
+      subscription: true,
+      debt: true,
       custom: true
     },
     lock: {

@@ -1,5 +1,5 @@
 <template>
-  <div class="segmented" role="tablist" :aria-label="ariaLabel">
+  <div ref="rootEl" class="segmented" role="tablist" :aria-label="ariaLabel">
     <button
       v-for="option in normalizedOptions"
       :key="option.value"
@@ -16,7 +16,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   modelValue: { type: [String, Number, Boolean], default: '' },
@@ -24,6 +24,8 @@ const props = defineProps({
   ariaLabel: { type: String, default: 'View options' }
 })
 defineEmits(['update:modelValue'])
+
+const rootEl = ref(null)
 
 const normalizedOptions = computed(() =>
   props.options.map(option => {
@@ -33,4 +35,17 @@ const normalizedOptions = computed(() =>
     return { label: String(option), value: option }
   })
 )
+
+function revealActive() {
+  const root = rootEl.value
+  if (!root) return
+  const active = root.querySelector('button.active')
+  if (!active) return
+  const target = active.offsetLeft - (root.clientWidth - active.offsetWidth) / 2
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  root.scrollTo({ left: Math.max(0, target), behavior: reduceMotion ? 'auto' : 'smooth' })
+}
+
+watch(() => props.modelValue, () => nextTick(revealActive))
+onMounted(revealActive)
 </script>
