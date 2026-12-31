@@ -111,13 +111,17 @@ async function ensureNativeDir(fileRef) {
 }
 
 export function base64ByteLength(base64) {
-  const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '')
+  // Strip any data-URL prefix, even when the mime type is empty (iOS can
+  // produce blobs with an empty type), so the byte count stays correct.
+  const clean = String(base64 || '').replace(/^data:[^,]*,/, '')
   if (!clean) return 0
   return Math.max(0, Math.floor((clean.length * 3) / 4) - (clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0))
 }
 
 export async function saveJournalFile({ base64, mimeType = '', fileName = '', fileRef = null, folder = 'misc', extension = '' }) {
-  const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '')
+  // Strip any data-URL prefix, even when the mime type is empty (iOS can
+  // produce blobs with an empty type), so the stored bytes stay intact.
+  const clean = String(base64 || '').replace(/^data:[^,]*,/, '')
   if (!clean) throw new Error('No file data to store.')
   const ref = fileRef || newJournalFileRef(folder, extension || (String(fileName).split('.').pop() || ''))
   if (isNative()) {
