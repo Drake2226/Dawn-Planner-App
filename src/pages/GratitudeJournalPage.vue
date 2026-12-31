@@ -42,7 +42,7 @@
               class="field-input quick-input"
               type="text"
               maxlength="600"
-              placeholder="One good thing from today…"
+              placeholder="Add something you are grateful for today…"
               autocomplete="off"
               :disabled="quickBusy"
             />
@@ -243,14 +243,13 @@
                 <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }}</option>
               </select>
             </label>
-            <div class="field" style="margin: 0; justify-content: flex-end">
+            <div class="field filter-favorites">
               <span class="field-label">Favorites</span>
               <button
                 type="button"
                 class="chip"
                 :class="{ 'chip--active': historyFilters.favoritesOnly }"
                 :aria-pressed="historyFilters.favoritesOnly"
-                style="align-self: flex-start"
                 @click="historyFilters.favoritesOnly = !historyFilters.favoritesOnly"
               >
                 <Star :size="13" :fill="historyFilters.favoritesOnly ? 'currentColor' : 'none'" /> Favorites only
@@ -1083,19 +1082,30 @@ onBeforeUnmount(() => {
 
 .quick-add {
   display: flex;
-  gap: 7px;
-  align-items: center;
+  gap: 8px;
+  align-items: stretch;
 }
 
 .quick-input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 50px;
   background: rgba(255, 248, 239, 0.78);
+  color: var(--tone-ink);
+  caret-color: var(--tone-ink);
+  -webkit-text-fill-color: var(--tone-ink);
+}
+
+.quick-input::placeholder {
+  color: rgba(68, 59, 64, 0.52);
+  -webkit-text-fill-color: rgba(68, 59, 64, 0.52);
+  opacity: 1;
 }
 
 .quick-add .btn {
   flex-shrink: 0;
-  min-height: 44px;
+  min-height: 50px;
+  min-width: 78px;
 }
 
 .grat-stats {
@@ -1327,8 +1337,51 @@ onBeforeUnmount(() => {
 
 .filter-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.filter-grid > .field {
+  min-width: 0;
+}
+
+.filter-grid .field-input,
+.filter-grid .field-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.filter-grid .field-input[type="date"] {
+  padding-left: 10px;
+  padding-right: 8px;
+  font-size: 0.86rem;
+}
+
+.filter-grid .field-select {
+  padding-left: 10px;
+  padding-right: 26px;
+  font-size: 0.86rem;
+  background-position: right 9px center;
+}
+
+.filter-favorites {
+  margin: 0;
+  justify-content: flex-start;
+}
+
+.filter-favorites .chip {
+  width: 100%;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 340px) {
+  .filter-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .mini-loading {
@@ -1362,7 +1415,7 @@ onBeforeUnmount(() => {
 .calendar-weekdays,
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -1379,7 +1432,8 @@ onBeforeUnmount(() => {
 .calendar-day {
   position: relative;
   aspect-ratio: 1;
-  min-height: 38px;
+  min-width: 0;
+  min-height: 0;
   border: 0;
   border-radius: 12px;
   background: var(--surface-muted);

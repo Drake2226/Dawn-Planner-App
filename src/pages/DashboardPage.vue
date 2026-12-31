@@ -838,7 +838,7 @@ watch(() => ui.tick, loadData)
   justify-content: center;
   background: rgba(255, 255, 255, 0.5);
   color: var(--tone-ink);
-  box-shadow: 3px 4px 9px rgba(76, 64, 102, 0.16), -2px -2px 6px rgba(255, 255, 255, 0.55), inset 1px 1px 2px rgba(255, 255, 255, 0.6);
+  box-shadow: 3px 4px 9px rgba(76, 64, 102, 0.16);
 }
 
 .quick-action:active .quick-action__icon {

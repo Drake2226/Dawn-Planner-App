@@ -879,7 +879,7 @@ onBeforeUnmount(() => {
   color: var(--tone-ink);
   font-size: 1.4rem;
   font-weight: 800;
-  box-shadow: 4px 5px 14px rgba(169, 120, 98, 0.18), -3px -3px 9px rgba(255, 255, 255, 0.55);
+  box-shadow: 4px 5px 14px rgba(169, 120, 98, 0.18);
 }
 
 .profile-name {

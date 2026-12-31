@@ -674,7 +674,7 @@ watch(detailHabit, habit => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 4px 5px 11px rgba(169, 120, 98, 0.16), -2px -2px 6px rgba(255, 255, 255, 0.6), inset 1px 1px 2px rgba(255, 255, 255, 0.5);
+  box-shadow: 4px 5px 11px rgba(169, 120, 98, 0.16);
 }
 
 .habit-name {
@@ -850,7 +850,7 @@ watch(detailHabit, habit => {
 .cal-day--done {
   background: var(--mint);
   color: var(--tone-ink);
-  box-shadow: 2px 3px 6px rgba(169, 120, 98, 0.16), inset 1px 1px 2px rgba(255, 255, 255, 0.45);
+  box-shadow: 2px 3px 6px rgba(169, 120, 98, 0.16);
   opacity: 1 !important;
 }
 

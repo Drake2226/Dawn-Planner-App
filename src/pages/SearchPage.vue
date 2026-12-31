@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   margin-bottom: 5px;
-  box-shadow: 3px 4px 10px rgba(169, 120, 98, 0.16), -2px -2px 7px rgba(255, 255, 255, 0.6);
+  box-shadow: 3px 4px 10px rgba(169, 120, 98, 0.16);
 }
 
 .quick-label {
@@ -459,7 +459,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 2px 3px 8px rgba(169, 120, 98, 0.14), -2px -2px 6px rgba(255, 255, 255, 0.55);
+  box-shadow: 2px 3px 8px rgba(169, 120, 98, 0.14);
 }
 
 .result-title {

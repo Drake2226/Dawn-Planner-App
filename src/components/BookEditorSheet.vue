@@ -271,7 +271,7 @@ watch(
   overflow: hidden;
   flex-shrink: 0;
   background: linear-gradient(145deg, var(--lavender), var(--sky));
-  box-shadow: 5px 6px 14px rgba(169, 120, 98, 0.22), -3px -3px 9px rgba(255, 255, 255, 0.7);
+  box-shadow: 5px 6px 14px rgba(169, 120, 98, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -90,6 +90,9 @@
           Income estimate: <template v-if="incomeOverrideActive">your monthly override.</template><template v-else>average of the last 3 complete months ({{ money(forecast.historicalMonthlyIncomeMinor, currency) }}).</template>
           Forecasts are estimates based on your records, not guarantees.
         </p>
+        <button type="button" class="btn btn-soft btn-sm" style="margin-top: 10px" @click="openSimulator('what_if')">
+          <Calculator :size="15" /> Open what-if simulator
+        </button>
       </ClayCard>
 
       <!-- Event mix -->
@@ -219,7 +222,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  SlidersHorizontal, Wallet, TrendingUp, AlertTriangle, ArrowLeftRight, CircleAlert
+  SlidersHorizontal, Wallet, TrendingUp, AlertTriangle, ArrowLeftRight, CircleAlert, Calculator
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -320,6 +323,7 @@ const balanceChartOptions = {
 }
 
 function goBack() { router.push('/finance') }
+function openSimulator(type) { router.push({ path: '/finance/simulator', query: { type } }) }
 function titleCase(value) { return String(value || '').replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase()) }
 function labelName(label) {
   if (label === 'actual') return 'Recorded'

@@ -25,6 +25,12 @@
         Also outstanding: {{ summary.otherCurrencies.map(item => money(item.amountMinor, item.currency)).join(' · ') }}. Add exchange rates in Accounts to include them in totals.
       </p>
 
+      <div class="chip-row">
+        <button type="button" class="chip" @click="openSimulator('debt_payoff')">
+          <Calculator :size="14" /> Debt payoff simulator
+        </button>
+      </div>
+
       <!-- Payoff planner -->
       <ClayCard v-if="activeDebts.length" padding="md">
         <div class="row-between" style="margin-bottom: 8px">
@@ -304,7 +310,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Plus, Landmark, CalendarClock, BadgeCheck, AlertCircle, CircleDollarSign, SlidersHorizontal,
-  History, Pencil, Archive, Trash2, RotateCcw
+  History, Pencil, Archive, Trash2, RotateCcw, Calculator
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -387,6 +393,7 @@ const paymentRows = ref([])
 const adjustmentRows = ref([])
 
 function goBack() { router.push('/finance') }
+function openSimulator(type) { router.push({ path: '/finance/simulator', query: { type } }) }
 function titleCase(value) { return String(value || '').charAt(0).toUpperCase() + String(value || '').slice(1) }
 function categoryLabel(value) { return DEBT_CATEGORIES.find(item => item.value === value)?.label || 'Other Debt' }
 function statusLabel(value) { return value === 'paid' ? 'Paid off' : value === 'archived' ? 'Archived' : 'Active' }

@@ -670,7 +670,7 @@ watch(() => route.query, query => {
   justify-content: center;
   background: linear-gradient(145deg, var(--peach), var(--butter));
   color: var(--tone-ink-soft);
-  box-shadow: 4px 5px 12px rgba(169, 120, 98, 0.2), -3px -3px 8px rgba(255, 255, 255, 0.65);
+  box-shadow: 4px 5px 12px rgba(169, 120, 98, 0.2);
 }
 
 .book-cover img {

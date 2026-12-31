@@ -15,9 +15,9 @@
 
     <div v-else class="stack">
       <!-- Type picker -->
-      <div class="type-grid">
+      <div class="type-grid" :class="{ 'type-grid--single': lockedType }">
         <button
-          v-for="item in SIMULATION_TYPES"
+          v-for="item in typeOptions"
           :key="item.value"
           type="button"
           class="type-btn"
@@ -416,10 +416,10 @@
       <!-- Saved scenarios -->
       <div class="section-head" style="margin: 2px 2px 0">
         <h2 class="section-title">Saved scenarios</h2>
-        <span class="tiny">{{ scenarios.length }} saved</span>
+        <span class="tiny">{{ visibleScenarios.length }} saved</span>
       </div>
-      <div v-if="scenarios.length" class="stack-sm">
-        <ClayCard v-for="scenario in scenarios" :key="scenario.id" padding="md">
+      <div v-if="visibleScenarios.length" class="stack-sm">
+        <ClayCard v-for="scenario in visibleScenarios" :key="scenario.id" padding="md">
           <div class="row-between" style="gap: 8px">
             <div class="grow">
               <p class="list-title">{{ scenario.name }}</p>
@@ -450,7 +450,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import {
   RotateCcw, X, Plus, Info, Save, Star, Play, Trash2
 } from 'lucide-vue-next'
@@ -467,6 +467,7 @@ import {
 } from 'src/services/SimulatorService'
 
 const router = useRouter()
+const route = useRoute()
 const ui = useUiStore()
 const { money, date } = useFinanceFormat()
 const currency = reportingCurrency()
@@ -475,7 +476,7 @@ const loading = ref(true)
 const loaded = ref(false)
 const saving = ref(false)
 const formError = ref('')
-const type = ref('savings')
+const type = ref(resolveLockedType(route.query) || 'savings')
 const defaults = ref(null)
 const scenarios = ref([])
 const scenarioName = ref('')
@@ -500,6 +501,22 @@ const forms = reactive({
 
 const form = computed(() => forms[type.value])
 const activeType = computed(() => SIMULATION_TYPES.find(item => item.value === type.value) || SIMULATION_TYPES[0])
+
+function resolveLockedType(query) {
+  const raw = query?.type
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return SIMULATION_TYPES.some(item => item.value === value) ? value : null
+}
+
+const lockedType = computed(() => resolveLockedType(route.query))
+const typeOptions = computed(() => {
+  if (!lockedType.value) return SIMULATION_TYPES
+  return SIMULATION_TYPES.filter(item => item.value === lockedType.value)
+})
+const visibleScenarios = computed(() => {
+  if (!lockedType.value) return scenarios.value
+  return scenarios.value.filter(item => item.type === lockedType.value)
+})
 
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
@@ -686,6 +703,7 @@ function formFromCanonical(t, raw) {
 
 function selectType(value) {
   if (!SIMULATION_TYPES.some(item => item.value === value)) return
+  if (lockedType.value && value !== lockedType.value) return
   type.value = value
   formError.value = ''
   if (!prefilled.has(value)) applyDefaults(value)
@@ -756,6 +774,7 @@ async function saveCurrent() {
 
 function loadScenario(scenario) {
   if (!SIMULATION_TYPES.some(item => item.value === scenario.type)) return
+  if (lockedType.value && scenario.type !== lockedType.value) return
   type.value = scenario.type
   const restored = formFromCanonical(scenario.type, scenario.inputs)
   if (scenario.type === 'debt_payoff') {
@@ -789,6 +808,13 @@ async function removeScenario(scenario) {
   }
 }
 
+watch(() => route.query.type, () => {
+  const locked = lockedType.value
+  if (!locked || type.value === locked) return
+  type.value = locked
+  formError.value = ''
+  if (!prefilled.has(locked)) applyDefaults(locked)
+})
 watch(() => ui.tick, () => loadScenarios({ silent: true }))
 onMounted(() => load())
 </script>
@@ -796,6 +822,7 @@ onMounted(() => load())
 <style scoped>
 .page-loading { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px; }
 .type-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.type-grid--single { grid-template-columns: 1fr; }
 .type-btn { padding: 11px 12px; border-radius: 18px; background: var(--surface); box-shadow: var(--clay-out); font-weight: 700; font-size: 0.84rem; color: var(--text); }
 .type-btn--active { background: var(--mint); box-shadow: var(--clay-inset); }
 .debt-row { display: grid; gap: 6px; padding: 10px; border-radius: 16px; background: var(--surface-muted); box-shadow: var(--clay-inset); }

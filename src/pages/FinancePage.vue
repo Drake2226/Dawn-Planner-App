@@ -62,6 +62,12 @@
             <StatTile label="Savings rate" :value="`${Math.round(summary.savingsRate)}%`" tone="sky" />
             <StatTile label="Budget" :value="money(summary.budget)" tone="butter" />
           </div>
+
+          <div class="chip-row">
+            <button type="button" class="chip" @click="openSimulator('affordability')">
+              <Calculator :size="14" /> Check affordability
+            </button>
+          </div>
         </div>
 
         <ClayCard padding="md" class="overview-chart">
@@ -212,6 +218,11 @@
             <Plus :size="15" /> Add budget
           </button>
         </div>
+        <div class="chip-row">
+          <button type="button" class="chip" @click="openSimulator('monthly_budget')">
+            <Calculator :size="14" /> Monthly budget simulator
+          </button>
+        </div>
 
         <div v-if="budgetRows.length" class="stack-sm">
           <ClayCard v-for="budget in budgetRows" :key="budget.category" padding="sm" class="budget-card">
@@ -252,6 +263,14 @@
           </div>
           <button type="button" class="btn btn-soft btn-sm" @click="openSavingsSheet()">
             <Plus :size="15" /> Add goal
+          </button>
+        </div>
+        <div class="chip-row">
+          <button type="button" class="chip" @click="openSimulator('savings')">
+            <Calculator :size="14" /> Savings goal simulator
+          </button>
+          <button type="button" class="chip" @click="openSimulator('emergency_fund')">
+            <Calculator :size="14" /> Emergency fund simulator
           </button>
         </div>
 
@@ -476,6 +495,10 @@ function shiftMonth(amount) {
   const [year, month] = selectedMonth.value.split('-').map(Number)
   const d = new Date(year, month - 1 + amount, 1)
   selectedMonth.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function openSimulator(type) {
+  router.push({ path: '/finance/simulator', query: { type } })
 }
 
 function goalPercent(goal) {

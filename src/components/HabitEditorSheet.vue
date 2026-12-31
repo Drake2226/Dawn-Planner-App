@@ -337,7 +337,7 @@ watch(
 .day-pill.active {
   background: var(--lavender);
   color: var(--tone-ink);
-  box-shadow: 2px 3px 7px rgba(169, 120, 98, 0.16), inset 1px 1px 2px rgba(255, 255, 255, 0.45);
+  box-shadow: 2px 3px 7px rgba(169, 120, 98, 0.16);
 }
 
 .icon-picker {

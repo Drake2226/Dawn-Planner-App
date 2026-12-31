@@ -359,7 +359,7 @@ watch(() => ui.tick, load)
   justify-content: center;
   background: linear-gradient(145deg, var(--butter), var(--peach));
   color: var(--tone-ink);
-  box-shadow: 3px 4px 10px rgba(169, 120, 98, 0.18), -2px -2px 7px rgba(255, 255, 255, 0.6);
+  box-shadow: 3px 4px 10px rgba(169, 120, 98, 0.18);
   margin-bottom: 3px;
 }
 

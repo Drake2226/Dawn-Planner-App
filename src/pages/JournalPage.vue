@@ -866,7 +866,7 @@ onBeforeUnmount(() => {
   height: 52px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.5);
-  box-shadow: 4px 5px 11px rgba(169, 120, 98, 0.15), -2px -2px 6px rgba(255, 255, 255, 0.55);
+  box-shadow: 4px 5px 11px rgba(169, 120, 98, 0.15);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -929,7 +929,7 @@ onBeforeUnmount(() => {
 
 .mood-day.has-mood {
   color: var(--tone-ink);
-  box-shadow: 2px 3px 7px rgba(169, 120, 98, 0.14), inset 1px 1px 2px rgba(255, 255, 255, 0.4);
+  box-shadow: 2px 3px 7px rgba(169, 120, 98, 0.14);
 }
 
 .mood-day.is-today {
