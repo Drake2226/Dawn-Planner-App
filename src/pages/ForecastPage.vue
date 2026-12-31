@@ -51,7 +51,7 @@
           <h2 class="section-title">Projected balance</h2>
           <span class="tiny">{{ date(forecast.today) }} → {{ date(forecast.endDate) }}</span>
         </div>
-        <ClayChart type="line" :data="balanceChartData" :options="balanceChartOptions" height="220" aria-label="Projected daily balance chart" />
+        <ClayChart type="line" :data="balanceChartData" :options="balanceChartOptions" :height="220" aria-label="Projected daily balance chart" />
         <div class="legend-row">
           <span class="tiny"><i class="dot dot--solid" /> Projected balance</span>
           <span v-if="forecast.bufferMinor > 0" class="tiny"><i class="dot dot--buffer" /> Buffer {{ money(forecast.bufferMinor, currency) }}</span>

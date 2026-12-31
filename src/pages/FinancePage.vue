@@ -78,7 +78,7 @@
             v-if="breakdown.length"
             type="doughnut"
             :data="breakdownChartData"
-            height="220"
+            :height="220"
             aria-label="Expense breakdown chart"
           />
           <EmptyState

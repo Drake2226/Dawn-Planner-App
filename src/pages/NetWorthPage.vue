@@ -31,7 +31,7 @@
           <h2 class="section-title">Net worth trend</h2>
           <button type="button" class="text-link" @click="openSnapshotSheet()">Save snapshot</button>
         </div>
-        <ClayChart v-if="trendRows.length >= 2" type="line" :data="trendChartData" :options="trendChartOptions" height="200" aria-label="Net worth trend chart" />
+        <ClayChart v-if="trendRows.length >= 2" type="line" :data="trendChartData" :options="trendChartOptions" :height="200" aria-label="Net worth trend chart" />
         <div v-else class="small-empty">
           <p class="tiny">Save snapshots over time to see how your net worth moves. Daily snapshots are created automatically once you have accounts, assets or debts.</p>
           <button type="button" class="btn btn-soft btn-sm" @click="openSnapshotSheet()">Save a snapshot now</button>
