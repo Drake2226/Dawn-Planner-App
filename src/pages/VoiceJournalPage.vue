@@ -497,6 +497,10 @@ function microphoneError(error) {
     return 'The microphone is busy or could not be opened. Close other apps using it and try again.'
   }
   if (name === 'NotSupportedError') {
+    const message = String(error?.message || '').toLowerCase()
+    if (message.includes('operation is not supported') || message.includes('not supported')) {
+      return 'Voice recording is not supported on this device or browser. You can still read and keep saved recordings.'
+    }
     return 'Voice recording is not supported in this browser. You can still read and keep saved recordings.'
   }
   return error?.message || 'The microphone could not be opened.'
@@ -513,11 +517,58 @@ async function startRecording() {
   discardOnUnmount = false
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
-    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
-    const chosen = candidates.find(type => {
-      try { return typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type) } catch { return false }
-    }) || ''
-    mediaRecorder = chosen ? new MediaRecorder(mediaStream, { mimeType: chosen }) : new MediaRecorder(mediaStream)
+    // iOS Safari supports only audio/mp4; Android/Chrome supports audio/webm. Try both detection
+    // and direct construction so we do not depend on isTypeSupported (missing on some WebViews).
+    const candidates = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+    let chosen = ''
+    if (typeof MediaRecorder.isTypeSupported === 'function') {
+      chosen = candidates.find(type => {
+        try { return MediaRecorder.isTypeSupported(type) } catch { return false }
+      }) || ''
+    }
+    // If detection found nothing (or isTypeSupported is missing), probe by attempting construction.
+    if (!chosen) {
+      for (const type of candidates) {
+        try {
+          const probe = new MediaRecorder(mediaStream, { mimeType: type })
+          try { probe.stop() } catch { /* ignore */ }
+          chosen = type
+          break
+        } catch { /* try next */ }
+      }
+    }
+    // Try to construct with the chosen type; if it fails, try every candidate, then fall back to default.
+    let constructed = false
+    if (chosen) {
+      try {
+        mediaRecorder = new MediaRecorder(mediaStream, { mimeType: chosen })
+        constructed = true
+      } catch { /* try others */ }
+    }
+    if (!constructed) {
+      for (const type of candidates) {
+        try {
+          mediaRecorder = new MediaRecorder(mediaStream, { mimeType: type })
+          chosen = type
+          constructed = true
+          break
+        } catch { /* try next */ }
+      }
+    }
+    if (!constructed) {
+      try {
+        mediaRecorder = new MediaRecorder(mediaStream)
+        chosen = mediaRecorder.mimeType || ''
+        constructed = true
+      } catch (error) {
+        releaseStream()
+        mediaRecorder = null
+        recorderState.value = 'idle'
+        recordingError.value = microphoneError(error)
+        starting.value = false
+        return
+      }
+    }
     chunks = []
     accumulatedMs = 0
     elapsedMs.value = 0
@@ -591,7 +642,12 @@ async function startRecording() {
         }
       }
     })
-    mediaRecorder.start(250)
+    try {
+      mediaRecorder.start(250)
+    } catch {
+      // Some WebViews reject a timeslice ('operation is not supported'); record without one.
+      mediaRecorder.start()
+    }
     startedAt = Date.now()
     recorderState.value = 'recording'
     timerId = setInterval(updateElapsed, 120)
@@ -607,24 +663,33 @@ async function startRecording() {
 
 function pauseRecording() {
   if (recorderState.value !== 'recording' || !mediaRecorder || mediaRecorder.state !== 'recording') return
+  // iOS Safari does not implement pause()/resume() ('Operation is not supported').
+  if (typeof mediaRecorder.pause !== 'function') {
+    recordingError.value = 'Pause is not supported on this device. Stop and save the recording instead.'
+    return
+  }
   try {
     mediaRecorder.pause()
     accumulatedMs += Date.now() - startedAt
     elapsedMs.value = accumulatedMs
     recorderState.value = 'paused'
-  } catch {
-    recordingError.value = 'Pause is not supported here. You can stop and save the recording instead.'
+  } catch (error) {
+    recordingError.value = 'Pause is not supported on this device. Stop and save the recording instead.'
   }
 }
 
 function resumeRecording() {
   if (recorderState.value !== 'paused' || !mediaRecorder || mediaRecorder.state !== 'paused') return
+  if (typeof mediaRecorder.resume !== 'function') {
+    recordingError.value = 'Resume is not supported on this device. Stop and save the recording instead.'
+    return
+  }
   try {
     mediaRecorder.resume()
     startedAt = Date.now()
     recorderState.value = 'recording'
-  } catch {
-    recordingError.value = 'Resume is not supported here. Stop and save the recording when ready.'
+  } catch (error) {
+    recordingError.value = 'Resume is not supported on this device. Stop and save the recording instead.'
   }
 }
 
