@@ -516,7 +516,12 @@ async function startRecording() {
   starting.value = true
   discardOnUnmount = false
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+    // Reuse an existing active media stream to avoid repeated permission
+    // prompts on iOS Safari, which re-asks on every getUserMedia call after
+    // the previous stream's tracks were stopped.
+    if (!mediaStream || !mediaStream.active) {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+    }
     // iOS Safari supports only audio/mp4; Android/Chrome supports audio/webm. Try both detection
     // and direct construction so we do not depend on isTypeSupported (missing on some WebViews).
     const candidates = ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
@@ -593,12 +598,9 @@ async function startRecording() {
       const localChunks = chunks
       clearTimer()
       updateElapsed()
-      if (activeStream) {
-        activeStream.getTracks().forEach(track => {
-          try { track.onended = null; track.stop() } catch { /* ignore */ }
-        })
-      }
-      mediaStream = null
+      // Keep the media stream alive so the next recording does not trigger
+      // another microphone permission prompt on iOS Safari. Tracks are
+      // released only when the component unmounts.
       mediaRecorder = null
       if (discardOnUnmount) {
         chunks = []
@@ -703,7 +705,8 @@ function stopRecording() {
   try {
     if (mediaRecorder.state !== 'inactive') mediaRecorder.stop()
   } catch {
-    releaseStream()
+    // Keep the stream alive so the next recording does not re-prompt
+    // for microphone permission on iOS. Only release on unmount.
     mediaRecorder = null
     recorderState.value = 'idle'
   }
