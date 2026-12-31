@@ -1,5 +1,10 @@
 import { insert, query, run } from 'src/database/connection'
 import { INTEGRATION_SEED_STATEMENTS } from 'src/database/schema/budgetSchema'
+import {
+  JOURNAL_DEFAULT_GRATITUDE_CATEGORIES,
+  JOURNAL_DEFAULT_MOODS,
+  JOURNAL_DEFAULT_PROMPTS
+} from 'src/database/schema/journalSchema'
 
 export const DEFAULT_CATEGORIES = {
   task: [
@@ -112,6 +117,29 @@ export async function seedDefaults() {
 
   for (const item of INTEGRATION_SEED_STATEMENTS) {
     await run(item.statement, item.values)
+  }
+
+  for (const mood of JOURNAL_DEFAULT_MOODS) {
+    await run(
+      `INSERT OR IGNORE INTO mood_settings
+        (mood_key, label, emoji, color, score, sentiment, is_custom, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+      [mood.key, mood.label, mood.emoji, mood.color, mood.score, mood.sentiment, mood.sort, now, now]
+    )
+  }
+  for (const category of JOURNAL_DEFAULT_GRATITUDE_CATEGORIES) {
+    await run(
+      `INSERT OR IGNORE INTO gratitude_categories (name, color, icon, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?)`,
+      [category.name, category.color, category.icon, now, now]
+    )
+  }
+  for (const prompt of JOURNAL_DEFAULT_PROMPTS) {
+    await run(
+      `INSERT OR IGNORE INTO journal_prompts (category, prompt_text, is_default, is_favorite, is_active, created_at, updated_at)
+       VALUES (?, ?, 1, 0, 1, ?, ?)`,
+      [prompt.category, prompt.text, now, now]
+    )
   }
 
   const progress = await query('SELECT id FROM user_progress WHERE id = 1')

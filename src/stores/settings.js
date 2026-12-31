@@ -75,6 +75,7 @@ export function defaultSettings() {
       bill: true,
       subscription: true,
       debt: true,
+      gratitude: true,
       custom: true
     },
     lock: {

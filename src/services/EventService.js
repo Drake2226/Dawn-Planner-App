@@ -1,6 +1,7 @@
 import * as eventRepo from 'src/database/repositories/eventRepository'
 import { listTasksInRange } from 'src/database/repositories/taskRepository'
 import { listNotifications } from 'src/database/repositories/notificationRepository'
+import { listAttachmentsInRange } from 'src/database/repositories/journalRepository'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
@@ -150,6 +151,7 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
   const showEvents = filters.events !== false
   const showTasks = filters.tasks !== false
   const showReminders = filters.reminders !== false
+  const showMemories = filters.memories !== false
   const categories = Array.isArray(filters.categories) ? filters.categories : []
   const items = []
 
@@ -197,6 +199,49 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
         priority: task.priority,
         conflicts: [],
         source: task
+      })
+    }
+  }
+
+  if (showMemories) {
+    // Journal memories are journal entries with at least one photo attachment.
+    const photoRows = await listAttachmentsInRange(rangeStart, rangeEnd, 'photo')
+    const byEntry = new Map()
+    for (const row of photoRows) {
+      if (!byEntry.has(row.journal_entry_id)) {
+        byEntry.set(row.journal_entry_id, {
+          entry: row,
+          photoCount: 0,
+          photoIds: []
+        })
+      }
+      const bucket = byEntry.get(row.journal_entry_id)
+      bucket.photoCount += 1
+      bucket.photoIds.push(row.id)
+    }
+    for (const [entryId, bucket] of byEntry) {
+      const entry = bucket.entry
+      const date = datePartOf(entry.entry_date)
+      items.push({
+        key: `journal-${entryId}`,
+        item_type: 'journal',
+        id: entryId,
+        title: entry.entry_title || 'Journal memory',
+        start_at: `${date}T00:00`,
+        end_at: `${date}T23:59`,
+        all_day: 1,
+        date,
+        category: 'Journal',
+        color: '#F7C9D4',
+        conflicts: [],
+        source: {
+          entryId,
+          entry_date: date,
+          mood: entry.entry_mood || '',
+          tags: entry.entry_tags || '',
+          photoCount: bucket.photoCount,
+          photoIds: bucket.photoIds
+        }
       })
     }
   }

@@ -6,6 +6,14 @@ import {
   INTEGRATION_SEED_STATEMENTS
 } from 'src/database/schema/budgetSchema'
 import {
+  JOURNAL_BATCH3_ALTERS,
+  JOURNAL_BATCH3_INDEX_STATEMENTS,
+  JOURNAL_BATCH3_STATEMENTS,
+  JOURNAL_DEFAULT_GRATITUDE_CATEGORIES,
+  JOURNAL_DEFAULT_MOODS,
+  JOURNAL_DEFAULT_PROMPTS
+} from 'src/database/schema/journalSchema'
+import {
   BILL_STATEMENTS,
   CORE_FINANCE_STATEMENTS,
   DEBT_STATEMENTS,
@@ -246,6 +254,46 @@ export const migrations = [
     version: 13,
     name: 'financial_simulator',
     statements: SIMULATOR_STATEMENTS
+  },
+  {
+    version: 14,
+    name: 'journaling_batch3',
+    // Columns are added before the indexes that reference them.
+    statements: JOURNAL_BATCH3_STATEMENTS,
+    async run() {
+      for (const item of JOURNAL_BATCH3_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of JOURNAL_BATCH3_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+      const now = new Date().toISOString()
+      for (const mood of JOURNAL_DEFAULT_MOODS) {
+        await run(
+          `INSERT OR IGNORE INTO mood_settings
+            (mood_key, label, emoji, color, score, sentiment, is_custom, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+          [mood.key, mood.label, mood.emoji, mood.color, mood.score, mood.sentiment, mood.sort, now, now]
+        )
+      }
+      for (const category of JOURNAL_DEFAULT_GRATITUDE_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO gratitude_categories (name, color, icon, is_default, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?)`,
+          [category.name, category.color, category.icon, now, now]
+        )
+      }
+      for (const prompt of JOURNAL_DEFAULT_PROMPTS) {
+        await run(
+          `INSERT OR IGNORE INTO journal_prompts (category, prompt_text, is_default, is_favorite, is_active, created_at, updated_at)
+           VALUES (?, ?, 1, 0, 1, ?, ?)`,
+          [prompt.category, prompt.text, now, now]
+        )
+      }
+    }
   }
 ]
 

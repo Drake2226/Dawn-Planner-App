@@ -366,6 +366,7 @@
       :date="today"
       :current-mood="data.moodLog?.mood || ''"
       :current-note="data.moodLog?.note || ''"
+      :current-intensity="data.moodLog?.intensity ?? null"
     />
     <JournalEditorSheet v-model="journalSheetOpen" :entry="journalEntry" :default-date="today" />
   </q-page>
@@ -398,7 +399,8 @@ import { getMonthFinance } from 'src/services/FinanceService'
 import { getProgress } from 'src/database/repositories/gamificationRepository'
 import { listAllTasks, listTasksInRange } from 'src/database/repositories/taskRepository'
 import { levelInfo } from 'src/utils/gamification'
-import { MOOD_MAP, PRIORITIES, WEEKDAYS_SHORT } from 'src/utils/constants'
+import { PRIORITIES, WEEKDAYS_SHORT } from 'src/utils/constants'
+import { useMoodStore } from 'src/services/MoodSettingsService'
 import { quoteForDate } from 'src/utils/quotes'
 import {
   addDays, datesInRange, endOfWeek, formatLongDate, formatRelativeDay, greeting, monthKey,
@@ -409,6 +411,7 @@ const router = useRouter()
 const $q = useQuasar()
 const ui = useUiStore()
 const settings = useSettingsStore()
+const moodStore = useMoodStore()
 const { money, time } = useFormat()
 
 const today = ref(todayISO())
@@ -454,7 +457,7 @@ const heroMessage = computed(() => {
 })
 
 const overdueCount = computed(() => data.overdueCount)
-const moodInfo = computed(() => (data.moodLog ? MOOD_MAP[data.moodLog.mood] : null))
+const moodInfo = computed(() => (data.moodLog ? moodStore.meta(data.moodLog.mood) : null))
 const journalEntry = computed(() => data.journalEntries[0] || null)
 const journalTitle = computed(() => {
   const count = data.journalEntries.length
@@ -688,7 +691,10 @@ async function toggleTheme() {
   await settings.update({ theme: isDark.value ? 'light' : 'dark' })
 }
 
-onMounted(loadData)
+onMounted(() => {
+  moodStore.load()
+  loadData()
+})
 watch(() => ui.tick, loadData)
 </script>
 

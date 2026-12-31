@@ -17,7 +17,11 @@ export function parseISO(iso) {
 }
 
 export function isValidISO(iso) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) && !Number.isNaN(parseISO(iso).getTime())
+  const text = String(iso || '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false
+  const [year, month, day] = text.split('-').map(Number)
+  const parsed = new Date(year, month - 1, day, 12)
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
 }
 
 export function addDays(iso, amount) {

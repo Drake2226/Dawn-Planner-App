@@ -55,7 +55,7 @@
         <span class="field-label">Mood</span>
         <div class="mood-picker">
           <button
-            v-for="mood in MOODS"
+            v-for="mood in moodStore.moodOptions"
             :key="mood.value"
             type="button"
             class="mood-chip"
@@ -69,6 +69,36 @@
         </div>
       </div>
 
+      <div v-if="form.mood" class="field">
+        <span class="field-label">Mood intensity (optional)</span>
+        <div class="intensity-row" role="group" aria-label="Mood intensity">
+          <button
+            v-for="level in 5"
+            :key="level"
+            type="button"
+            class="intensity-btn"
+            :class="{ active: Number(form.mood_intensity) === level }"
+            :aria-pressed="Number(form.mood_intensity) === level"
+            :aria-label="`Intensity ${level} of 5`"
+            @click="form.mood_intensity = Number(form.mood_intensity) === level ? null : level"
+          >
+            {{ level }}
+          </button>
+        </div>
+      </div>
+
+      <label class="field">
+        <span class="field-label">Location (optional)</span>
+        <input
+          v-model.trim="form.location"
+          class="field-input"
+          type="text"
+          maxlength="200"
+          placeholder="Where was this moment?"
+          autocomplete="off"
+        />
+      </label>
+
       <label class="field">
         <span class="field-label">Tags</span>
         <input
@@ -79,6 +109,37 @@
           placeholder="gratitude, family, calm (separate with commas)"
         />
       </label>
+
+      <div class="field">
+        <div class="row-between" style="margin-bottom: 7px">
+          <span class="field-label" style="margin: 0">Photos ({{ keptAttachments.length + pendingPhotos.length }})</span>
+          <div class="photo-actions">
+            <button type="button" class="btn btn-soft btn-sm" :disabled="photoBusy" @click="pickPhotos(false)">
+              <ImagePlus :size="15" /> Add photos
+            </button>
+            <button type="button" class="btn btn-soft btn-sm" :disabled="photoBusy" @click="pickPhotos(true)">
+              <Camera :size="15" /> Take photo
+            </button>
+          </div>
+        </div>
+        <p v-if="photoBusy" class="tiny">Preparing photos…</p>
+        <div v-if="keptAttachments.length || pendingPhotos.length" class="photo-grid">
+          <div v-for="photo in keptAttachments" :key="`existing-${photo.id}`" class="photo-tile">
+            <img v-if="photo.previewUrl" :src="photo.previewUrl" alt="Attached journal photo" />
+            <div v-else class="photo-missing">File missing</div>
+            <button type="button" class="photo-remove" :aria-label="`Remove photo ${photo.id}`" @click="markRemoved(photo)">
+              <Trash2 :size="13" />
+            </button>
+          </div>
+          <div v-for="(photo, index) in pendingPhotos" :key="`pending-${index}`" class="photo-tile">
+            <img :src="photo.previewUrl" alt="New journal photo" />
+            <button type="button" class="photo-remove" :aria-label="`Remove new photo ${index + 1}`" @click="pendingPhotos.splice(index, 1)">
+              <Trash2 :size="13" />
+            </button>
+          </div>
+        </div>
+        <p v-else class="tiny">Photos are compressed and stay on this device. Up to 20 per entry.</p>
+      </div>
 
       <div class="switch-row" style="margin-bottom: 8px">
         <div class="switch-copy">
@@ -135,14 +196,19 @@
 <script setup>
 import { ref, reactive, computed, nextTick, watch } from 'vue'
 import {
-  CircleAlert, Lightbulb, Plus, Bold, Italic, Underline, List, ListOrdered, Quote, Eraser, LoaderCircle
+  CircleAlert, Lightbulb, Plus, Bold, Italic, Underline, List, ListOrdered, Quote, Eraser, LoaderCircle,
+  ImagePlus, Camera, Trash2
 } from 'lucide-vue-next'
 import ClaySheet from 'src/components/ClaySheet.vue'
-import { MOODS, JOURNAL_CATEGORIES_FALLBACK } from 'src/utils/constants'
+import { JOURNAL_CATEGORIES_FALLBACK } from 'src/utils/constants'
 import { todayISO } from 'src/utils/dates'
 import { journalPromptFor } from 'src/utils/journal'
+import { pickImageFiles } from 'src/utils/files'
 import { listCategories } from 'src/database/repositories/categoryRepository'
+import * as journalRepo from 'src/database/repositories/journalRepository'
 import { saveJournalEntry } from 'src/services/JournalService'
+import { useMoodStore } from 'src/services/MoodSettingsService'
+import { attachPhotosToEntry, photoDataUrl, removePhotoAttachment } from 'src/services/PhotoJournalService'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -151,13 +217,22 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
+const moodStore = useMoodStore()
 const saving = ref(false)
 const error = ref('')
+const photoBusy = ref(false)
 const categoryOptions = ref(JOURNAL_CATEGORIES_FALLBACK.map(name => ({ id: name, name })))
 const editorEl = ref(null)
+const existingAttachments = ref([])
+const removedIds = ref([])
+const pendingPhotos = ref([])
 
 const form = reactive(blankForm())
 const prompt = computed(() => journalPromptFor(form.entry_date || todayISO()))
+
+const keptAttachments = computed(() =>
+  existingAttachments.value.filter(item => !removedIds.value.includes(item.id))
+)
 
 function blankForm() {
   return {
@@ -167,7 +242,10 @@ function blankForm() {
     category: 'Daily',
     tags: '',
     mood: '',
-    is_favorite: false
+    mood_intensity: null,
+    location: '',
+    is_favorite: false,
+    entry_type: 'text'
   }
 }
 
@@ -181,7 +259,10 @@ function fillForm() {
       category: props.entry.category || 'Daily',
       tags: props.entry.tags || '',
       mood: props.entry.mood || '',
-      is_favorite: Boolean(Number(props.entry.is_favorite))
+      mood_intensity: props.entry.mood_intensity ?? null,
+      location: props.entry.location || '',
+      is_favorite: Boolean(Number(props.entry.is_favorite)),
+      entry_type: props.entry.entry_type || 'text'
     })
   }
   Object.assign(form, base)
@@ -222,18 +303,77 @@ function close() {
   emit('update:modelValue', false)
 }
 
+function markRemoved(photo) {
+  if (!removedIds.value.includes(photo.id)) removedIds.value.push(photo.id)
+}
+
+async function pickPhotos(camera) {
+  if (photoBusy.value) return
+  error.value = ''
+  photoBusy.value = true
+  try {
+    const remaining = 20 - keptAttachments.value.length - pendingPhotos.value.length
+    if (remaining <= 0) throw new Error('An entry can hold up to 20 photos.')
+    const photos = await pickImageFiles({ multiple: !camera, camera, limit: Math.min(10, remaining) })
+    for (const photo of photos) {
+      pendingPhotos.value.push({ ...photo, previewUrl: photo.dataUrl })
+    }
+  } catch (err) {
+    error.value = err?.message || 'Those photos could not be added.'
+  } finally {
+    photoBusy.value = false
+  }
+}
+
+async function loadExistingAttachments(entryId) {
+  existingAttachments.value = []
+  removedIds.value = []
+  pendingPhotos.value = []
+  if (!entryId) return
+  try {
+    const rows = (await journalRepo.listAttachmentsForEntry(entryId)).filter(row => row.attachment_type === 'photo')
+    const withPreviews = []
+    for (const row of rows) {
+      let previewUrl = ''
+      try {
+        previewUrl = await photoDataUrl(row, { thumb: true })
+      } catch {
+        previewUrl = ''
+      }
+      withPreviews.push({ ...row, previewUrl })
+    }
+    existingAttachments.value = withPreviews
+  } catch {
+    existingAttachments.value = []
+  }
+}
+
 async function submit() {
   if (saving.value) return
   syncFromEditor()
   error.value = ''
-  if (!form.title.trim() && !form.content.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) {
+  const plain = form.content.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+  const hasPhotos = pendingPhotos.value.length > 0 || keptAttachments.value.length > 0
+  if (!form.title.trim() && !plain && !hasPhotos) {
     error.value = 'Write a title or some words before saving.'
     return
   }
+  if (!form.title.trim() && hasPhotos) {
+    form.title = `Photo memory · ${form.entry_date || todayISO()}`
+  }
+  if (hasPhotos && ['text', 'photo'].includes(form.entry_type) && (pendingPhotos.value.length || keptAttachments.value.length)) {
+    form.entry_type = 'photo'
+  }
   saving.value = true
   try {
-    const id = await saveJournalEntry(form, { id: props.entry?.id ?? null })
-    emit('saved', id)
+    const entryId = await saveJournalEntry(form, { id: props.entry?.id ?? null })
+    if (pendingPhotos.value.length) {
+      await attachPhotosToEntry(entryId, pendingPhotos.value)
+    }
+    for (const attachmentId of removedIds.value) {
+      await removePhotoAttachment(attachmentId)
+    }
+    emit('saved', entryId)
     emit('update:modelValue', false)
   } catch (err) {
     error.value = err?.message || 'Your entry could not be saved.'
@@ -249,12 +389,22 @@ watch(
     fillForm()
     error.value = ''
     saving.value = false
+    photoBusy.value = false
+    existingAttachments.value = []
+    removedIds.value = []
+    pendingPhotos.value = []
     try {
-      const rows = await listCategories('journal')
-      categoryOptions.value = rows.length ? rows : JOURNAL_CATEGORIES_FALLBACK.map(name => ({ id: name, name }))
+      await Promise.all([
+        moodStore.load(),
+        (async () => {
+          const rows = await listCategories('journal')
+          categoryOptions.value = rows.length ? rows : JOURNAL_CATEGORIES_FALLBACK.map(name => ({ id: name, name }))
+        })()
+      ])
     } catch {
       categoryOptions.value = JOURNAL_CATEGORIES_FALLBACK.map(name => ({ id: name, name }))
     }
+    loadExistingAttachments(props.entry?.id)
     await nextTick()
     setEditorContent(form.content)
   }
@@ -314,6 +464,89 @@ watch(
 .mood-emoji {
   font-size: 1.25rem;
   line-height: 1.1;
+}
+
+.intensity-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+}
+
+.intensity-btn {
+  min-height: 40px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--input-bg);
+  box-shadow: var(--clay-inset);
+  color: var(--text-soft);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.intensity-btn.active {
+  background: var(--lavender);
+  color: var(--tone-ink);
+  box-shadow: 0 0 0 2px var(--clay);
+}
+
+.photo-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.photo-tile {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 15px;
+  overflow: hidden;
+  background: var(--surface-muted);
+  box-shadow: var(--clay-inset);
+}
+
+.photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-missing {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 6px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-faint);
+}
+
+.photo-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 248, 239, 0.92);
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.12);
 }
 
 .editor-shell {

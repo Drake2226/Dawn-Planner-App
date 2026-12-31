@@ -129,7 +129,7 @@
             <div class="reminder-foot">
               <span class="badge" :class="moduleMeta(row.module).badge">{{ moduleMeta(row.module).label }}</span>
               <span class="reminder-when">
-                <Repeat v-if="row.repeat_rule === 'daily'" :size="13" />
+                <Repeat v-if="isRepeating(row)" :size="13" />
                 <CalendarDays v-else :size="13" />
                 {{ scheduleLabel(row) }}
               </span>
@@ -221,7 +221,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import {
   Plus, Bell, BellOff, BellRing, Repeat, Clock, Send, LoaderCircle, Trash2, CalendarDays,
-  ListTodo, CalendarClock, Sprout, Target, Droplets, Sparkles
+  ListTodo, CalendarClock, Sprout, Target, Droplets, Sparkles, Heart
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -232,11 +232,13 @@ import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
 import { parseLocalDateTime, todayISO } from 'src/utils/dates'
+import { WEEKDAYS_SHORT } from 'src/utils/constants'
 import { listNotifications } from 'src/database/repositories/notificationRepository'
 import {
   checkNotificationPermission, testNotification, scheduleNotification, scheduleWaterReminder,
-  enableRecord, disableRecord, cancelRecordById, cancelModule
+  enableRecord, disableRecord, cancelRecordById, cancelModule, nextNotificationOccurrence
 } from 'src/services/NotificationService'
+import { saveReminderConfig } from 'src/services/GratitudeService'
 
 const ui = useUiStore()
 const settings = useSettingsStore()
@@ -248,6 +250,7 @@ const notificationModules = [
   { key: 'habit', label: 'Habits', hint: 'Your daily rituals', icon: Sprout, bg: 'var(--mint)', badge: 'badge--mint' },
   { key: 'goal', label: 'Goals', hint: 'Milestones and targets', icon: Target, bg: 'var(--butter)', badge: 'badge--butter' },
   { key: 'water', label: 'Water', hint: 'Hydration nudge', icon: Droplets, bg: 'var(--sky)', badge: 'badge--sky' },
+  { key: 'gratitude', label: 'Gratitude', hint: 'Daily gratitude nudge', icon: Heart, bg: 'var(--rose)', badge: 'badge--rose' },
   { key: 'custom', label: 'Custom', hint: 'Anything else', icon: Sparkles, bg: 'var(--rose)', badge: 'badge--rose' }
 ]
 
@@ -277,20 +280,20 @@ const reminders = computed(() =>
 )
 
 const enabledCount = computed(() => rows.value.filter(row => Number(row.enabled)).length)
-const dailyCount = computed(() => rows.value.filter(row => row.repeat_rule === 'daily').length)
+function isRepeating(row) {
+  return row.repeat_rule === 'daily' || /^weekly:[0-6]$/.test(String(row.repeat_rule || ''))
+}
+const dailyCount = computed(() => rows.value.filter(row => isRepeating(row)).length)
 
 const nextLabel = computed(() => {
   const now = Date.now()
   const upcoming = rows.value
     .filter(row => Number(row.enabled))
     .map(row => {
-      if (row.repeat_rule === 'daily') {
+      if (isRepeating(row)) {
         const parsed = parseLocalDateTime(row.schedule_at)
         if (!parsed) return null
-        const next = new Date()
-        next.setHours(parsed.getHours(), parsed.getMinutes(), 0, 0)
-        if (next.getTime() <= now) next.setDate(next.getDate() + 1)
-        return next.getTime()
+        return nextNotificationOccurrence(parsed, row.repeat_rule, new Date(now)).getTime()
       }
       const parsed = parseLocalDateTime(row.schedule_at)
       return parsed && parsed.getTime() > now ? parsed.getTime() : null
@@ -324,11 +327,13 @@ function moduleMeta(module) {
 
 function scheduleLabel(row) {
   if (row.repeat_rule === 'daily') return `Daily at ${time(row.schedule_at)}`
+  const weekly = String(row.repeat_rule || '').match(/^weekly:([0-6])$/)
+  if (weekly) return `${WEEKDAYS_SHORT[Number(weekly[1])]} at ${time(row.schedule_at)}`
   return `${date(row.schedule_at)} · ${time(row.schedule_at)}`
 }
 
 function canEnable(row) {
-  if (row.repeat_rule === 'daily') return true
+  if (isRepeating(row)) return true
   const parsed = parseLocalDateTime(row.schedule_at)
   return Boolean(parsed && parsed.getTime() > Date.now())
 }
@@ -399,6 +404,9 @@ async function toggleModule(key) {
       } else {
         await cancelModule('water')
       }
+    }
+    if (key === 'gratitude') {
+      await saveReminderConfig({ enabled: next })
     }
     await load()
   } catch (err) {

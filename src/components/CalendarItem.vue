@@ -24,6 +24,7 @@ const isDone = computed(() => props.item.item_type === 'task' && props.item.stat
 const hasConflict = computed(() => Array.isArray(props.item.conflicts) && props.item.conflicts.length > 0)
 const timeLabel = computed(() => {
   const item = props.item
+  if (item.item_type === 'journal') return 'Memory'
   if (Number(item.all_day)) {
     return item.item_type === 'task' ? 'Anytime' : 'All day'
   }
@@ -36,6 +37,10 @@ const metaLabel = computed(() => {
   const item = props.item
   if (item.item_type === 'task') return `${item.category || 'Personal'} · ${String(item.status || 'pending').replace('_', ' ')}`
   if (item.item_type === 'reminder') return 'Reminder'
+  if (item.item_type === 'journal') {
+    const count = Number(item.source?.photoCount) || 0
+    return count > 1 ? `Journal memory · ${count} photos` : 'Journal memory'
+  }
   const location = item.source?.location
   return location ? `${item.category || 'Personal'} · ${location}` : item.category || 'Personal'
 })

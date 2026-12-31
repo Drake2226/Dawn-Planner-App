@@ -78,18 +78,43 @@ function clearWebTimer(id) {
   }
 }
 
+function weeklyDayOf(repeatRule) {
+  const match = String(repeatRule || '').match(/^weekly:([0-6])$/)
+  return match ? Number(match[1]) : null
+}
+
+export function nextNotificationOccurrence(when, repeatRule = 'none', now = new Date()) {
+  if (!(when instanceof Date) || Number.isNaN(when.getTime())) return when
+  if (repeatRule === 'daily') {
+    const next = new Date(now.getTime())
+    next.setHours(when.getHours(), when.getMinutes(), 0, 0)
+    if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1)
+    return next
+  }
+  const weekday = weeklyDayOf(repeatRule)
+  if (weekday !== null) {
+    const next = new Date(now.getTime())
+    next.setHours(when.getHours(), when.getMinutes(), 0, 0)
+    const delta = (weekday - next.getDay() + 7) % 7
+    next.setDate(next.getDate() + delta)
+    if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 7)
+    return next
+  }
+  return when
+}
+
 function scheduleWebTimer(id, title, body, when, repeatRule = 'none') {
   clearWebTimer(id)
-  const delay = when.getTime() - Date.now()
+  const effective = nextNotificationOccurrence(when, repeatRule)
+  const delay = effective.getTime() - Date.now()
   if (delay <= 0) return false
   // setTimeout supports ~24.8 days. Longer reminders are restored on the next launch.
   if (delay > 2147483647) return true
   const timer = setTimeout(() => {
     webTimers.delete(id)
     showWebNotification(title, body)
-    if (repeatRule === 'daily') {
-      const next = new Date(when.getTime() + 86400000)
-      scheduleWebTimer(id, title, body, next, repeatRule)
+    if (repeatRule === 'daily' || weeklyDayOf(repeatRule) !== null) {
+      scheduleWebTimer(id, title, body, effective, repeatRule)
     }
   }, delay)
   webTimers.set(id, timer)
@@ -103,6 +128,17 @@ function nativeNotification(id, title, body, when, repeatRule) {
       ...base,
       schedule: {
         on: { hour: when.getHours(), minute: when.getMinutes(), second: 0 },
+        repeats: true
+      }
+    }
+  }
+  const weekday = weeklyDayOf(repeatRule)
+  if (weekday !== null) {
+    return {
+      ...base,
+      schedule: {
+        // Capacitor uses Sunday = 1 through Saturday = 7.
+        on: { weekday: weekday + 1, hour: when.getHours(), minute: when.getMinutes(), second: 0 },
         repeats: true
       }
     }
@@ -251,11 +287,9 @@ export async function restoreWebReminders() {
     if (!Number(row.enabled) || !row.notification_id) continue
     const when = parseLocalDateTime(row.schedule_at)
     if (!when) continue
-    if (row.repeat_rule === 'daily') {
-      const next = new Date()
-      next.setHours(when.getHours(), when.getMinutes(), 0, 0)
-      if (next.getTime() <= now) next.setDate(next.getDate() + 1)
-      scheduleWebTimer(row.notification_id, row.title, row.body, next, 'daily')
+    if (row.repeat_rule === 'daily' || weeklyDayOf(row.repeat_rule) !== null) {
+      const next = nextNotificationOccurrence(when, row.repeat_rule, new Date(now))
+      scheduleWebTimer(row.notification_id, row.title, row.body, next, row.repeat_rule)
     } else if (when.getTime() > now) {
       scheduleWebTimer(row.notification_id, row.title, row.body, when, 'none')
     }

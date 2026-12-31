@@ -198,7 +198,8 @@
 
           <p v-if="excerpt(entry)" class="entry-excerpt">{{ excerpt(entry) }}</p>
 
-          <div v-if="entry.mood || tagsOf(entry).length" class="entry-meta wrap">
+          <div v-if="entry.mood || tagsOf(entry).length || (entry.entry_type && entry.entry_type !== 'text')" class="entry-meta wrap">
+            <span v-if="entry.entry_type && entry.entry_type !== 'text'" class="badge badge--pastel">{{ entryTypeLabel(entry.entry_type) }}</span>
             <span v-if="entry.mood && moodMeta(entry.mood)" class="badge" :style="{ background: moodMeta(entry.mood).color }">
               {{ moodMeta(entry.mood).emoji }} {{ moodMeta(entry.mood).label }}
             </span>
@@ -250,6 +251,7 @@
       :date="moodSheetDate"
       :current-mood="selectedMoodLog?.mood || ''"
       :current-note="selectedMoodLog?.note || ''"
+      :current-intensity="selectedMoodLog?.intensity ?? null"
     />
 
     <!-- Day detail sheet -->
@@ -384,6 +386,7 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Plus, History, Lightbulb, NotebookPen, ChevronLeft, ChevronRight, Search, X, Star, CalendarDays,
   EllipsisVertical, LoaderCircle, SearchX, SmilePlus, Pencil, Trash2
@@ -397,18 +400,21 @@ import JournalEditorSheet from 'src/components/JournalEditorSheet.vue'
 import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
 import { useFormat } from 'src/composables/useFormat'
-import { MOOD_MAP, PAGE_SIZE, WEEKDAYS_SHORT, JOURNAL_CATEGORIES_FALLBACK } from 'src/utils/constants'
+import { PAGE_SIZE, WEEKDAYS_SHORT, JOURNAL_CATEGORIES_FALLBACK } from 'src/utils/constants'
 import { buildMonthGrid, formatLongDate, formatRelativeDay as relativeDay, monthKey, shiftMonth, startOfWeek, addDays, todayISO } from 'src/utils/dates'
 import { richExcerpt } from 'src/utils/html'
 import { journalPromptFor } from 'src/utils/journal'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import {
-  countJournalEntries, getJournalEntriesByDate, getMoodByDate, listJournalEntries, listJournalEntriesInRange, listMoods, listMoodsInRange
+  countJournalEntries, getJournalEntriesByDate, getJournalEntry, getMoodByDate, listJournalEntries, listJournalEntriesInRange, listMoods, listMoodsInRange
 } from 'src/database/repositories/journalRepository'
-import { deleteJournalEntryById, removeMood, toggleJournalFavorite } from 'src/services/JournalService'
+import { deleteJournalEntryById, removeMood, toggleJournalFavorite, JOURNAL_ENTRY_TYPE_LABELS } from 'src/services/JournalService'
+import { useMoodStore } from 'src/services/MoodSettingsService'
 
 const ui = useUiStore()
 const settings = useSettingsStore()
+const moodStore = useMoodStore()
+const route = useRoute()
 const { date } = useFormat()
 
 const today = ref(todayISO())
@@ -461,7 +467,7 @@ const lastSevenDays = computed(() => {
   return Array.from({ length: 7 }, (_, index) => {
     const iso = addDays(today.value, index - 6)
     const log = byDate.get(iso)
-    const meta = log ? MOOD_MAP[log.mood] : null
+    const meta = log ? moodStore.meta(log.mood) : null
     return {
       iso,
       mood: log?.mood || '',
@@ -498,7 +504,7 @@ const entriesByDate = computed(() => new Set(calendarEntries.value.map(entry => 
 const moodsByDate = computed(() => {
   const map = new Map()
   for (const log of calendarMoods.value) {
-    map.set(log.log_date, { ...log, ...(MOOD_MAP[log.mood] || {}) })
+    map.set(log.log_date, { ...log, ...moodStore.meta(log.mood) })
   }
   return map
 })
@@ -524,7 +530,11 @@ const activeFilterText = computed(() => {
 })
 
 function moodMeta(mood) {
-  return MOOD_MAP[mood] || null
+  return mood ? moodStore.meta(mood) : null
+}
+
+function entryTypeLabel(type) {
+  return JOURNAL_ENTRY_TYPE_LABELS[type] || ''
 }
 
 function openMoodSheet(iso) {
@@ -790,10 +800,31 @@ watch(calendarMonth, () => {
   loadCalendar()
 })
 
-onMounted(() => {
+async function applyRouteQuery() {
+  const queryDate = String(route.query.date || '')
+  if (queryDate) {
+    dateFilter.value = queryDate
+    calendarMonth.value = monthKey(queryDate)
+  }
+  const queryEntry = Number(route.query.entry)
+  if (queryEntry) {
+    try {
+      const entry = await getJournalEntry(queryEntry)
+      if (entry) openEditEntry(entry)
+    } catch {
+      // Ignore a stale link.
+    }
+  } else if (route.query.new && queryDate) {
+    openNewEntry(queryDate)
+  }
+}
+
+onMounted(async () => {
   today.value = todayISO()
   loadCategories()
+  moodStore.load()
   refreshAll()
+  await applyRouteQuery()
 })
 
 watch(() => ui.tick, refreshAll)

@@ -83,7 +83,7 @@
             <span class="field-label">Mood</span>
             <select v-model="journalForm.mood" class="field-select">
               <option value="">No mood</option>
-              <option v-for="mood in MOODS" :key="mood.value" :value="mood.value">{{ mood.emoji }} {{ mood.label }}</option>
+              <option v-for="mood in moodStore.moodOptions" :key="mood.value" :value="mood.value">{{ mood.emoji }} {{ mood.label }}</option>
             </select>
           </label>
         </div>
@@ -134,7 +134,8 @@ import { ref, reactive, computed, watch } from 'vue'
 import { CircleAlert, ListTodo, CalendarClock, NotebookPen, Receipt, LoaderCircle } from 'lucide-vue-next'
 import ClaySheet from 'src/components/ClaySheet.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
-import { MOODS, PRIORITIES } from 'src/utils/constants'
+import { PRIORITIES } from 'src/utils/constants'
+import { useMoodStore } from 'src/services/MoodSettingsService'
 import { todayISO } from 'src/utils/dates'
 import { textToRichHtml } from 'src/utils/journal'
 import { useFormat } from 'src/composables/useFormat'
@@ -146,6 +147,7 @@ import { saveJournalEntry } from 'src/services/JournalService'
 import { saveTransaction } from 'src/services/FinanceService'
 
 const ui = useUiStore()
+const moodStore = useMoodStore()
 const { settings } = useFormat()
 
 const quickOptions = [
@@ -317,7 +319,7 @@ watch(
     error.value = ''
     saving.value = false
     activeType.value = normalizeType(ui.quickAddType)
-    await loadCategories()
+    await Promise.all([loadCategories(), moodStore.load()])
     setType(activeType.value)
   }
 )

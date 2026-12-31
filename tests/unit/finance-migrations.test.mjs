@@ -26,6 +26,15 @@ import {
   SUBSCRIPTION_STATEMENTS,
   TRANSACTIONS_V6_REBUILD
 } from '../../src/database/schema/financeSchema.js'
+import {
+  JOURNAL_BATCH3_ALTERS,
+  JOURNAL_BATCH3_INDEX_STATEMENTS,
+  JOURNAL_BATCH3_STATEMENTS,
+  JOURNAL_DEFAULT_GRATITUDE_CATEGORIES,
+  JOURNAL_DEFAULT_MOODS,
+  JOURNAL_DEFAULT_PROMPTS,
+  JOURNAL_TABLE_NAMES
+} from '../../src/database/schema/journalSchema.js'
 
 const NOW = '2025-01-31T00:00:00.000Z'
 
@@ -90,7 +99,7 @@ function seedLegacyV5(db) {
   )
 }
 
-test('migrations 6-13 preserve legacy data and add the complete finance schema', async () => {
+test('migrations 6-14 preserve legacy data and add the complete finance and journal schema', async () => {
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   try {
@@ -252,16 +261,117 @@ test('migrations 6-13 preserve legacy data and add the complete finance schema',
     for (const statement of SIMULATOR_STATEMENTS) db.run(statement)
     db.run('PRAGMA user_version = 13')
 
-    assert.equal(SCHEMA_VERSION, 13)
+    // Legacy journal and mood data created before migration 14 must survive.
+    db.run(
+      `INSERT INTO journal_entries (id, title, content, entry_date, category, tags, mood, is_favorite, created_at, updated_at)
+       VALUES (1, 'Legacy page', '<p>Old words</p>', '2024-12-31', 'Daily', 'old', 'happy', 1, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO mood_logs (id, mood, note, log_date, created_at, updated_at)
+       VALUES (1, 'calm', 'Quiet day', '2024-12-31', ?, ?)`,
+      [NOW, NOW]
+    )
+
+    // Migration 14: journaling batch 3 (additive tables, columns, indexes and defaults).
+    for (const statement of JOURNAL_BATCH3_STATEMENTS) db.run(statement)
+    const journalColumns = new Set(rowsOf(db, 'PRAGMA table_info(journal_entries)').map(row => row.name))
+    const moodColumns = new Set(rowsOf(db, 'PRAGMA table_info(mood_logs)').map(row => row.name))
+    for (const item of JOURNAL_BATCH3_ALTERS) {
+      const columns = item.table === 'journal_entries' ? journalColumns : moodColumns
+      if (!columns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        columns.add(item.column)
+      }
+    }
+    for (const statement of JOURNAL_BATCH3_INDEX_STATEMENTS) db.run(statement)
+    for (const mood of JOURNAL_DEFAULT_MOODS) {
+      db.run(
+        `INSERT OR IGNORE INTO mood_settings
+          (mood_key, label, emoji, color, score, sentiment, is_custom, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        [mood.key, mood.label, mood.emoji, mood.color, mood.score, mood.sentiment, mood.sort, NOW, NOW]
+      )
+    }
+    for (const category of JOURNAL_DEFAULT_GRATITUDE_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO gratitude_categories (name, color, icon, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, 1, ?, ?)`,
+        [category.name, category.color, category.icon, NOW, NOW]
+      )
+    }
+    for (const prompt of JOURNAL_DEFAULT_PROMPTS) {
+      db.run(
+        `INSERT OR IGNORE INTO journal_prompts (category, prompt_text, is_default, is_favorite, is_active, created_at, updated_at)
+         VALUES (?, ?, 1, 0, 1, ?, ?)`,
+        [prompt.category, prompt.text, NOW, NOW]
+      )
+    }
+    db.run('PRAGMA user_version = 14')
+
+    const legacyEntry = rowsOf(db, 'SELECT * FROM journal_entries WHERE id = 1')[0]
+    assert.ok(legacyEntry, 'legacy journal entry was preserved')
+    assert.equal(legacyEntry.title, 'Legacy page')
+    assert.equal(legacyEntry.content, '<p>Old words</p>')
+    assert.equal(legacyEntry.mood, 'happy')
+    assert.equal(legacyEntry.entry_type, 'text')
+    assert.equal(legacyEntry.mood_intensity, null)
+    assert.equal(legacyEntry.location, '')
+    const legacyMood = rowsOf(db, 'SELECT * FROM mood_logs WHERE id = 1')[0]
+    assert.ok(legacyMood, 'legacy mood log was preserved')
+    assert.equal(legacyMood.mood, 'calm')
+    assert.equal(legacyMood.intensity, null)
+
+    // Defaults are seeded once and re-running them does not duplicate rows.
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM mood_settings')), JOURNAL_DEFAULT_MOODS.length)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM gratitude_categories')), JOURNAL_DEFAULT_GRATITUDE_CATEGORIES.length)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM journal_prompts')), JOURNAL_DEFAULT_PROMPTS.length)
+    const moodKeys = rowsOf(db, 'SELECT mood_key FROM mood_settings ORDER BY sort_order').map(row => row.mood_key)
+    for (const key of ['happy', 'calm', 'neutral', 'sad', 'stressed', 'angry', 'anxious', 'very_happy', 'tired']) {
+      assert.ok(moodKeys.includes(key), `missing default mood ${key}`)
+    }
+    for (const mood of JOURNAL_DEFAULT_MOODS) {
+      db.run(
+        `INSERT OR IGNORE INTO mood_settings
+          (mood_key, label, emoji, color, score, sentiment, is_custom, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        [mood.key, mood.label, mood.emoji, mood.color, mood.score, mood.sentiment, mood.sort, NOW, NOW]
+      )
+    }
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM mood_settings')), JOURNAL_DEFAULT_MOODS.length)
+
+    // Batch 3 constraints reject invalid records and cascade attachment deletes.
+    assert.throws(() => {
+      db.run(`INSERT INTO mood_settings (mood_key, label, emoji, color, score, sentiment, is_custom, sort_order, created_at, updated_at)
+              VALUES ('bad', 'Bad', 'x', '#ffffff', 0, 'ecstatic', 0, 99, ?, ?)`, [NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO journal_attachments (journal_entry_id, attachment_type, file_path, created_at, updated_at)
+              VALUES (1, 'video', 'file://x', ?, ?)`, [NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO guided_journal_sessions (title, category, session_date, status, created_at, updated_at)
+              VALUES ('Bad', 'Mindfulness', '2025-01-01', 'archived', ?, ?)`, [NOW, NOW])
+    })
+    db.run(
+      `INSERT INTO journal_attachments (journal_entry_id, attachment_type, file_path, mime_type, file_size, created_at, updated_at)
+       VALUES (1, 'audio', 'journal-media/audio/test.webm', 'audio/webm', 1200, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run('DELETE FROM journal_entries WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM journal_attachments')), 0)
+
+    assert.equal(SCHEMA_VERSION, 14)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
-    // Every declared table (including the budget and finance tables) exists.
+    // Every declared table (including the budget, finance and journal tables) exists.
     const existingTables = new Set(
       rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map(row => row.name)
     )
     for (const table of TABLE_NAMES) assert.ok(existingTables.has(table), `missing table ${table}`)
     for (const table of FINANCE_TABLE_NAMES) assert.ok(existingTables.has(table), `missing finance table ${table}`)
     for (const table of BUDGET_TABLE_NAMES) assert.ok(existingTables.has(table), `missing budget table ${table}`)
+    for (const table of JOURNAL_TABLE_NAMES) assert.ok(existingTables.has(table), `missing journal table ${table}`)
 
     // Backup compatibility: every table the backup layer iterates over is queryable.
     assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)

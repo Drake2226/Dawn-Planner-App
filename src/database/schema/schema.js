@@ -1,8 +1,9 @@
 import { BUDGET_TABLE_NAMES } from './budgetSchema.js'
 import { FINANCE_TABLE_NAMES } from './financeSchema.js'
+import { JOURNAL_TABLE_NAMES } from './journalSchema.js'
 
 // SQLite schema. All persistent app data lives in these tables.
-export const SCHEMA_VERSION = 13
+export const SCHEMA_VERSION = 14
 
 export const TABLE_NAMES = [
   'settings',
@@ -14,6 +15,7 @@ export const TABLE_NAMES = [
   'habit_logs',
   'journal_entries',
   'mood_logs',
+  ...JOURNAL_TABLE_NAMES,
   'transactions',
   'budgets',
   'savings_goals',

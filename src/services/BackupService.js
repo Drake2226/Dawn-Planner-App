@@ -163,8 +163,11 @@ export async function clearAllUserData() {
 
 const MODULE_TABLES = {
   journal: {
-    label: 'Journal and mood entries',
-    tables: ['journal_entries', 'mood_logs'],
+    label: 'Journal, mood, and memory entries',
+    tables: [
+      'journal_entries', 'mood_logs', 'mood_settings', 'journal_attachments', 'journal_prompts',
+      'guided_journal_sessions', 'guided_journal_responses', 'gratitude_categories', 'gratitude_entries'
+    ],
     filename: 'dawn-planner-journal'
   },
   finance: {
