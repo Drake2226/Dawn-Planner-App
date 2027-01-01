@@ -6,6 +6,16 @@ import {
   INTEGRATION_SEED_STATEMENTS
 } from 'src/database/schema/budgetSchema'
 import {
+  WELLNESS_BATCH4_INDEX_STATEMENTS,
+  WELLNESS_BATCH4_STATEMENTS,
+  WELLNESS_DEFAULT_SELF_CARE_CATEGORIES,
+  WELLNESS_DEFAULT_WORKOUT_CATEGORIES
+} from 'src/database/schema/wellnessBatch4Schema'
+import {
+  TASK_BATCH1_ALTERS,
+  TASK_BATCH1_INDEX_STATEMENTS
+} from 'src/database/schema/taskSchema'
+import {
   JOURNAL_BATCH3_ALTERS,
   JOURNAL_BATCH3_INDEX_STATEMENTS,
   JOURNAL_BATCH3_STATEMENTS,
@@ -291,6 +301,48 @@ export const migrations = [
           `INSERT OR IGNORE INTO journal_prompts (category, prompt_text, is_default, is_favorite, is_active, created_at, updated_at)
            VALUES (?, ?, 1, 0, 1, ?, ?)`,
           [prompt.category, prompt.text, now, now]
+        )
+      }
+    }
+  },
+  {
+    version: 15,
+    name: 'task_foundation_batch1',
+    statements: [],
+    async run() {
+      // Columns are added before the index that references them.
+      for (const item of TASK_BATCH1_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of TASK_BATCH1_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+    }
+  },
+  {
+    version: 16,
+    name: 'wellness_batch4',
+    statements: [...WELLNESS_BATCH4_STATEMENTS],
+    async run() {
+      for (const statement of WELLNESS_BATCH4_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+      const now = new Date().toISOString()
+      for (const [name, color] of WELLNESS_DEFAULT_WORKOUT_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO workout_categories (name, color, is_default, created_at, updated_at)
+           VALUES (?, ?, 1, ?, ?)`,
+          [name, color, now, now]
+        )
+      }
+      for (const [name, color] of WELLNESS_DEFAULT_SELF_CARE_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO self_care_categories (name, color, is_default, created_at, updated_at)
+           VALUES (?, ?, 1, ?, ?)`,
+          [name, color, now, now]
         )
       }
     }

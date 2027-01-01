@@ -27,6 +27,10 @@ import {
   TRANSACTIONS_V6_REBUILD
 } from '../../src/database/schema/financeSchema.js'
 import {
+  TASK_BATCH1_ALTERS,
+  TASK_BATCH1_INDEX_STATEMENTS
+} from '../../src/database/schema/taskSchema.js'
+import {
   JOURNAL_BATCH3_ALTERS,
   JOURNAL_BATCH3_INDEX_STATEMENTS,
   JOURNAL_BATCH3_STATEMENTS,
@@ -35,6 +39,13 @@ import {
   JOURNAL_DEFAULT_PROMPTS,
   JOURNAL_TABLE_NAMES
 } from '../../src/database/schema/journalSchema.js'
+import {
+  WELLNESS_BATCH4_INDEX_STATEMENTS,
+  WELLNESS_BATCH4_STATEMENTS,
+  WELLNESS_DEFAULT_SELF_CARE_CATEGORIES,
+  WELLNESS_DEFAULT_WORKOUT_CATEGORIES,
+  WELLNESS_TABLE_NAMES
+} from '../../src/database/schema/wellnessBatch4Schema.js'
 
 const NOW = '2025-01-31T00:00:00.000Z'
 
@@ -99,7 +110,7 @@ function seedLegacyV5(db) {
   )
 }
 
-test('migrations 6-14 preserve legacy data and add the complete finance and journal schema', async () => {
+test('migrations 6-16 preserve legacy data and add the complete finance, journal, task and wellness schema', async () => {
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   try {
@@ -309,6 +320,170 @@ test('migrations 6-14 preserve legacy data and add the complete finance and jour
     }
     db.run('PRAGMA user_version = 14')
 
+    // Legacy task data created before migration 15 must survive.
+    db.run(
+      `INSERT INTO tasks (id, title, due_date, created_at, updated_at)
+       VALUES (1, 'Legacy task', '2025-01-15', ?, ?)`,
+      [NOW, NOW]
+    )
+
+    // Migration 15: task foundation (additive idempotency key and unique index).
+    const taskColumns = new Set(rowsOf(db, 'PRAGMA table_info(tasks)').map(row => row.name))
+    for (const item of TASK_BATCH1_ALTERS) {
+      if (!taskColumns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        taskColumns.add(item.column)
+      }
+    }
+    for (const statement of TASK_BATCH1_INDEX_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 15')
+
+    const legacyTask = rowsOf(db, 'SELECT * FROM tasks WHERE id = 1')[0]
+    assert.ok(legacyTask, 'legacy task was preserved')
+    assert.equal(legacyTask.title, 'Legacy task')
+    assert.equal(legacyTask.due_date, '2025-01-15')
+    assert.equal(legacyTask.idempotency_key, null)
+
+    // Idempotency keys are unique when present, but many NULL and empty keys are allowed.
+    db.run(
+      `INSERT INTO tasks (title, due_date, idempotency_key, created_at, updated_at)
+       VALUES ('Keyed task', '2025-01-16', 'task-key-1', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO tasks (title, due_date, idempotency_key, created_at, updated_at)
+         VALUES ('Keyed task again', '2025-01-16', 'task-key-1', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    db.run(
+      `INSERT INTO tasks (title, due_date, idempotency_key, created_at, updated_at)
+       VALUES ('No key A', '2025-01-16', NULL, ?, ?), ('No key B', '2025-01-16', '', ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    assert.equal(Number(scalar(db, "SELECT COUNT(*) AS total FROM tasks WHERE idempotency_key IS NULL")), 2)
+    assert.equal(Number(scalar(db, "SELECT COUNT(*) AS total FROM tasks WHERE idempotency_key = ''")), 1)
+    const taskIndexes = rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks'").map(row => row.name)
+    assert.ok(taskIndexes.includes('idx_tasks_idempotency_key'), 'missing task idempotency index')
+
+    // Migration 16: wellness batch 4 (additive tables, indexes and default categories).
+    for (const statement of WELLNESS_BATCH4_STATEMENTS) db.run(statement)
+    for (const statement of WELLNESS_BATCH4_INDEX_STATEMENTS) db.run(statement)
+    for (const [name, color] of WELLNESS_DEFAULT_WORKOUT_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO workout_categories (name, color, is_default, created_at, updated_at)
+         VALUES (?, ?, 1, ?, ?)`,
+        [name, color, NOW, NOW]
+      )
+    }
+    for (const [name, color] of WELLNESS_DEFAULT_SELF_CARE_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO self_care_categories (name, color, is_default, created_at, updated_at)
+         VALUES (?, ?, 1, ?, ?)`,
+        [name, color, NOW, NOW]
+      )
+    }
+    db.run('PRAGMA user_version = 16')
+
+    // Existing task data survived migration 16 too.
+    assert.equal(rowsOf(db, 'SELECT * FROM tasks WHERE id = 1')[0].title, 'Legacy task')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM workout_categories WHERE is_default = 1')), WELLNESS_DEFAULT_WORKOUT_CATEGORIES.length)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM self_care_categories WHERE is_default = 1')), WELLNESS_DEFAULT_SELF_CARE_CATEGORIES.length)
+    for (const [name] of WELLNESS_DEFAULT_WORKOUT_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO workout_categories (name, color, is_default, created_at, updated_at)
+         VALUES (?, '#000000', 1, ?, ?)`,
+        [name, NOW, NOW]
+      )
+    }
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM workout_categories WHERE is_default = 1')), WELLNESS_DEFAULT_WORKOUT_CATEGORIES.length)
+
+    // Batch 4 constraints reject invalid meal slots, schedule types and intake statuses.
+    assert.throws(() => {
+      db.run(`INSERT INTO meal_plans (meal_name, meal_category, planned_date, created_at, updated_at)
+              VALUES ('Bad brunch', 'brunch', '2025-01-20', ?, ?)`, [NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO self_care_routines (name, schedule_type, created_at, updated_at)
+              VALUES ('Bad routine', 'hourly', ?, ?)`, [NOW, NOW])
+    })
+    db.run(
+      `INSERT INTO medications (id, name, frequency, start_date, created_at, updated_at)
+       VALUES (1, 'Vitamin D', 'once_daily', '2025-01-01', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO medication_intakes (medication_id, medication_name, scheduled_date, scheduled_time, status, created_at, updated_at)
+              VALUES (1, 'Vitamin D', '2025-01-20', '08:00', 'double', ?, ?)`, [NOW, NOW])
+    })
+
+    // One intake per medication, date and time; audits cascade when an intake is deleted.
+    db.run(
+      `INSERT INTO medication_intakes (id, medication_id, medication_name, scheduled_date, scheduled_time, status, created_at, updated_at)
+       VALUES (1, 1, 'Vitamin D', '2025-01-20', '08:00', 'taken', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO medication_intakes (medication_id, medication_name, scheduled_date, scheduled_time, status, created_at, updated_at)
+              VALUES (1, 'Vitamin D', '2025-01-20', '08:00', 'taken', ?, ?)`, [NOW, NOW])
+    })
+    db.run(`INSERT INTO medication_intake_audits (intake_id, changed_at, old_status, new_status) VALUES (1, ?, 'skipped', 'taken')`, [NOW])
+    db.run('DELETE FROM medications WHERE id = 1')
+    const preservedIntake = rowsOf(db, 'SELECT * FROM medication_intakes WHERE id = 1')[0]
+    assert.equal(preservedIntake.medication_id, null)
+    assert.equal(preservedIntake.medication_name, 'Vitamin D')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM medication_intake_audits WHERE intake_id = 1')), 1)
+    db.run('DELETE FROM medication_intakes WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM medication_intake_audits')), 0)
+
+    // Workout sessions cascade to exercises.
+    db.run(`INSERT INTO workout_sessions (id, name, workout_date, created_at, updated_at) VALUES (1, 'Push day', '2025-01-20', ?, ?)`, [NOW, NOW])
+    db.run(
+      `INSERT INTO workout_exercises (workout_session_id, exercise_name, position, created_at, updated_at)
+       VALUES (1, 'Bench press', 0, ?, ?), (1, 'Row', 1, ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    db.run('DELETE FROM workout_sessions WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM workout_exercises')), 0)
+
+    // Diaries: a planned meal can be recorded only once, manual entries stay unconstrained.
+    db.run(
+      `INSERT INTO food_diary_entries (meal_plan_id, source_key, food_name, meal_category, consumed_at, created_at, updated_at)
+       VALUES (NULL, 'meal_plan:1:0', 'Oats', 'breakfast', '2025-01-20T08:00', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO food_diary_entries (meal_plan_id, source_key, food_name, meal_category, consumed_at, created_at, updated_at)
+              VALUES (NULL, 'meal_plan:1:0', 'Oats', 'breakfast', '2025-01-20T08:00', ?, ?)`, [NOW, NOW])
+    })
+    db.run(
+      `INSERT INTO food_diary_entries (source_key, food_name, meal_category, consumed_at, created_at, updated_at)
+       VALUES (NULL, 'Manual A', 'lunch', '2025-01-20T12:00', ?, ?), ('', 'Manual B', 'dinner', '2025-01-20T19:00', ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM food_diary_entries')), 3)
+
+    // Self-care completions are unique per routine item and day, and cascade with the routine.
+    db.run(`INSERT INTO self_care_routines (id, name, created_at, updated_at) VALUES (1, 'Morning', ?, ?)`, [NOW, NOW])
+    db.run(
+      `INSERT INTO self_care_routine_items (id, routine_id, name, position, created_at, updated_at)
+       VALUES (1, 1, 'Water', 0, ?, ?), (2, 1, 'Stretch', 1, ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO self_care_completions (routine_id, routine_item_id, item_name, log_date, status, created_at, updated_at)
+       VALUES (1, 1, 'Water', '2025-01-20', 'completed', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO self_care_completions (routine_id, routine_item_id, item_name, log_date, status, created_at, updated_at)
+              VALUES (1, 1, 'Water', '2025-01-20', 'completed', ?, ?)`, [NOW, NOW])
+    })
+    db.run('DELETE FROM self_care_routines WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM self_care_routine_items')), 0)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM self_care_completions')), 0)
+
     const legacyEntry = rowsOf(db, 'SELECT * FROM journal_entries WHERE id = 1')[0]
     assert.ok(legacyEntry, 'legacy journal entry was preserved')
     assert.equal(legacyEntry.title, 'Legacy page')
@@ -361,7 +536,7 @@ test('migrations 6-14 preserve legacy data and add the complete finance and jour
     db.run('DELETE FROM journal_entries WHERE id = 1')
     assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM journal_attachments')), 0)
 
-    assert.equal(SCHEMA_VERSION, 14)
+    assert.equal(SCHEMA_VERSION, 16)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
     // Every declared table (including the budget, finance and journal tables) exists.
@@ -372,6 +547,7 @@ test('migrations 6-14 preserve legacy data and add the complete finance and jour
     for (const table of FINANCE_TABLE_NAMES) assert.ok(existingTables.has(table), `missing finance table ${table}`)
     for (const table of BUDGET_TABLE_NAMES) assert.ok(existingTables.has(table), `missing budget table ${table}`)
     for (const table of JOURNAL_TABLE_NAMES) assert.ok(existingTables.has(table), `missing journal table ${table}`)
+    for (const table of WELLNESS_TABLE_NAMES) assert.ok(existingTables.has(table), `missing wellness table ${table}`)
 
     // Backup compatibility: every table the backup layer iterates over is queryable.
     assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)

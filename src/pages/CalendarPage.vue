@@ -38,6 +38,9 @@
         <button type="button" class="chip" :class="{ 'chip--active': filters.memories }" :aria-pressed="filters.memories" @click="filters.memories = !filters.memories">
           <Images :size="13" /> Memories
         </button>
+        <button type="button" class="chip" :class="{ 'chip--active': filters.wellness }" :aria-pressed="filters.wellness" @click="filters.wellness = !filters.wellness">
+          Wellness
+        </button>
       </div>
       <button type="button" class="icon-btn icon-btn--sm filter-btn" :class="{ active: filters.categories.length }" aria-label="Filter categories" @click="filterSheetOpen = true">
         <SlidersHorizontal :size="18" />
@@ -205,6 +208,13 @@
           </div>
           <button type="button" class="switch" role="switch" :aria-checked="filters.memories" aria-label="Show journal memories" @click="filters.memories = !filters.memories"></button>
         </div>
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-title">Wellness</span>
+            <span class="tiny">Show workouts, planned meals, medication and self-care schedules.</span>
+          </div>
+          <button type="button" class="switch" role="switch" :aria-checked="filters.wellness" aria-label="Show wellness items" @click="filters.wellness = !filters.wellness"></button>
+        </div>
       </div>
       <p class="field-label" style="margin: 14px 0 8px">Categories</p>
       <div class="chip-row wrap" role="group" aria-label="Filter by category">
@@ -274,7 +284,7 @@ const today = ref(todayISO())
 const viewMode = ref('month')
 const anchorDate = ref(today.value)
 const selectedDate = ref(today.value)
-const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, categories: [] })
+const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, wellness: true, categories: [] })
 const items = ref([])
 const loading = ref(true)
 const categories = ref([])
@@ -410,6 +420,7 @@ async function loadItems() {
       tasks: filters.tasks,
       reminders: filters.reminders,
       memories: filters.memories,
+      wellness: filters.wellness,
       categories: filters.categories
     })
     items.value = rows
@@ -475,6 +486,7 @@ function resetFilters() {
   filters.tasks = true
   filters.reminders = true
   filters.memories = true
+  filters.wellness = true
   filters.categories = []
 }
 
@@ -517,6 +529,14 @@ async function openItem(item) {
     window.location.hash = '#/reminders'
   } else if (item.item_type === 'journal') {
     window.location.hash = `#/journal/entries?entry=${encodeURIComponent(item.id)}&date=${encodeURIComponent(item.date || selectedDate.value)}`
+  } else if (['workout', 'meal', 'medication', 'self-care'].includes(item.item_type)) {
+    const routes = {
+      workout: '/wellness/workouts',
+      meal: '/wellness/meals',
+      medication: '/wellness/medications',
+      'self-care': '/wellness/self-care'
+    }
+    window.location.hash = `#${routes[item.item_type]}?date=${encodeURIComponent(item.date || selectedDate.value)}`
   }
 }
 

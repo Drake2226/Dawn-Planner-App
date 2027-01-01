@@ -25,8 +25,75 @@
       </div>
 
       <template v-else>
+        <!-- Overview -->
+        <template v-if="tab === 'overview'">
+          <div v-if="!wellnessDashboard" class="notice-card">
+            <p class="tiny">Your wellness overview could not be loaded.</p>
+          </div>
+          <div v-else class="stack">
+            <div class="ov-grid">
+              <RouterLink to="/wellness/workouts" class="ov-tile">
+                <span class="ov-icon" style="background: var(--peach)"><Dumbbell :size="20" /></span>
+                <div class="grow">
+                  <p class="strong">Workout Tracker</p>
+                  <p class="tiny">{{ wellnessDashboard.workout.todaySessions.length ? wellnessDashboard.workout.todaySessions.map(item => item.name).join(', ') : 'No workout logged today' }}</p>
+                  <p class="tiny">This week: {{ wellnessDashboard.workout.week.count }} sessions · {{ wellnessDashboard.workout.week.totalMinutes }} min · streak {{ wellnessDashboard.workout.streak }}d</p>
+                </div>
+                <ChevronRight :size="18" />
+              </RouterLink>
+              <RouterLink to="/wellness/meals" class="ov-tile">
+                <span class="ov-icon" style="background: var(--mint)"><Utensils :size="20" /></span>
+                <div class="grow">
+                  <p class="strong">Meal Planner</p>
+                  <p class="tiny">{{ wellnessDashboard.meals.length ? wellnessDashboard.meals.slice(0, 3).map(item => item.meal_name).join(', ') : 'No meals planned today' }}</p>
+                  <p class="tiny">{{ wellnessDashboard.meals.length }} {{ wellnessDashboard.meals.length === 1 ? 'meal' : 'meals' }} planned for {{ selectedDate }}</p>
+                </div>
+                <ChevronRight :size="18" />
+              </RouterLink>
+              <RouterLink to="/wellness/food-diary" class="ov-tile">
+                <span class="ov-icon" style="background: var(--butter)"><Apple :size="20" /></span>
+                <div class="grow">
+                  <p class="strong">Food Diary</p>
+                  <p class="tiny">{{ wellnessDashboard.diary.entries.length ? `${wellnessDashboard.summary.calories === null ? 'Calories partly unknown' : wellnessDashboard.summary.calories + ' kcal'} · ${wellnessDashboard.summary.foodEntries} entries` : 'Nothing logged today' }}</p>
+                  <p class="tiny">Planned meals are counted only after you mark them consumed.</p>
+                </div>
+                <ChevronRight :size="18" />
+              </RouterLink>
+              <RouterLink to="/wellness/medications" class="ov-tile">
+                <span class="ov-icon" style="background: var(--lavender)"><Pill :size="20" /></span>
+                <div class="grow">
+                  <p class="strong">Medication Reminders</p>
+                  <p class="tiny">{{ wellnessDashboard.medication.total ? `${wellnessDashboard.medication.taken}/${wellnessDashboard.medication.total} doses taken today` : 'No doses scheduled today' }}</p>
+                  <p class="tiny">{{ wellnessDashboard.medication.upcoming.length ? `Next: ${wellnessDashboard.medication.upcoming[0].medication.name} at ${wellnessDashboard.medication.upcoming[0].time}` : 'No upcoming doses' }}</p>
+                </div>
+                <ChevronRight :size="18" />
+              </RouterLink>
+              <RouterLink to="/wellness/self-care" class="ov-tile">
+                <span class="ov-icon" style="background: var(--rose)"><Sparkles :size="20" /></span>
+                <div class="grow">
+                  <p class="strong">Self-Care Routines</p>
+                  <p class="tiny">{{ wellnessDashboard.selfCare.routines.length ? wellnessDashboard.selfCare.routines.map(item => item.name).join(', ') : 'No routines scheduled today' }}</p>
+                  <p class="tiny">{{ wellnessDashboard.selfCare.completedItems }}/{{ wellnessDashboard.selfCare.totalItems }} activities done<template v-if="wellnessDashboard.selfCare.skippedItems"> · {{ wellnessDashboard.selfCare.skippedItems }} skipped</template></p>
+                </div>
+                <ChevronRight :size="18" />
+              </RouterLink>
+            </div>
+            <ClayCard padding="md">
+              <h2 class="section-title" style="margin-bottom: 8px">Today's wellness snapshot</h2>
+              <div class="ov-snapshot">
+                <div><p class="tiny">Workouts today</p><p class="strong">{{ wellnessDashboard.workout.todaySessions.length }}</p></div>
+                <div><p class="tiny">Meals planned</p><p class="strong">{{ wellnessDashboard.summary.mealCount }}</p></div>
+                <div><p class="tiny">Food entries</p><p class="strong">{{ wellnessDashboard.summary.foodEntries }}</p></div>
+                <div><p class="tiny">Doses taken</p><p class="strong">{{ wellnessDashboard.medication.taken }}/{{ wellnessDashboard.medication.total }}</p></div>
+                <div><p class="tiny">Self-care done</p><p class="strong">{{ wellnessDashboard.selfCare.completedItems }}/{{ wellnessDashboard.selfCare.totalItems }}</p></div>
+                <div><p class="tiny">Workout streak</p><p class="strong">{{ wellnessDashboard.workout.streak }}d</p></div>
+              </div>
+              <p class="tiny" style="margin-top: 8px">Every number above comes from records saved on this device. Water, sleep and cycle tracking stay in the Today and Cycle tabs.</p>
+            </ClayCard>
+          </div>
+        </template>
         <!-- Today -->
-        <template v-if="tab === 'today'">
+        <template v-else-if="tab === 'today'">
           <ClayCard tone="rose" padding="lg" class="wellness-hero">
             <span class="hero-blob" aria-hidden="true"></span>
             <div class="hero-top">
@@ -645,7 +712,8 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import {
   ChevronLeft, ChevronRight, Droplets, Footprints, Bed, Brain, Wind, Plus, Minus, GlassWater, Star,
-  Target, LoaderCircle, Droplet, Settings2, Info, Trash2, Smartphone, RefreshCw
+  Target, LoaderCircle, Droplet, Settings2, Info, Trash2, Smartphone, RefreshCw, Dumbbell, Utensils, Apple, Pill,
+  Sparkles
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -675,6 +743,7 @@ import {
 import {
   phoneStepsSupported, isPhoneStepsEnabled, setPhoneStepsEnabled, getPhoneStepsStatus, syncPhoneSteps
 } from 'src/services/HealthStepsService'
+import { getWellnessDashboard } from 'src/services/WellnessOverviewService'
 
 const ui = useUiStore()
 const settings = useSettingsStore()
@@ -683,13 +752,14 @@ const { number, formatShortDate, formatShortWeekday, formatLongDate, formatDurat
 const isFemale = computed(() => settings.sex === 'female')
 
 const tabOptions = computed(() => [
+  { value: 'overview', label: 'Overview' },
   { value: 'today', label: 'Today' },
   ...(isFemale.value ? [{ value: 'cycle', label: 'Cycle' }] : []),
   { value: 'trends', label: 'Trends' },
   { value: 'goals', label: 'Goals' }
 ])
 
-const tab = ref('today')
+const tab = ref('overview')
 const loading = ref(true)
 const loaded = ref(false)
 const saving = ref(false)
@@ -710,6 +780,7 @@ const day = ref({
   sleep: null
 })
 const trend = ref(null)
+const wellnessDashboard = ref(null)
 const wellnessGoals = ref({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1, steps_goal: 8000 })
 
 const sleepOpen = ref(false)
@@ -1238,12 +1309,14 @@ async function loadCycle() {
 async function load() {
   loading.value = true
   try {
-    const [dayData, trendData, goals] = await Promise.all([
+    const [dayData, trendData, goals, dashData] = await Promise.all([
       getWellnessDay(selectedDate.value),
       getWellnessTrend(14, selectedDate.value),
-      getWellnessGoals()
+      getWellnessGoals(),
+      getWellnessDashboard(selectedDate.value)
     ])
     day.value = dayData
+    wellnessDashboard.value = dashData
     trend.value = trendData
     wellnessGoals.value = goals
     Object.assign(goalsForm, goals)
@@ -1270,6 +1343,38 @@ watch(isFemale, value => {
 </script>
 
 <style scoped>
+.ov-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.ov-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-clay);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.ov-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ov-snapshot {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .date-nav {
   display: flex;
   align-items: center;

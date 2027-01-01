@@ -1,4 +1,4 @@
-import { transaction } from 'src/database/connection'
+import { runExclusive, transaction } from 'src/database/connection'
 import * as taskRepo from 'src/database/repositories/taskRepository'
 import { getProgress, updateProgress } from 'src/database/repositories/gamificationRepository'
 import { piniaInstance } from 'src/stores'
@@ -17,10 +17,29 @@ import {
   toLocalDateTimeInput,
   todayISO
 } from 'src/utils/dates'
+import {
+  buildRecurringKey,
+  DEFAULT_DUPLICATE_WINDOW_MS,
+  findRecentDuplicate,
+  normalizeIdempotencyKey
+} from 'src/utils/taskDedupe'
 
 const PRIORITIES = ['low', 'medium', 'high', 'urgent']
 const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled']
 const RECURRENCES = ['none', 'daily', 'weekdays', 'weekly', 'monthly']
+
+// Serializes work for one task id so two quick taps cannot both pass a status check.
+const taskLocks = new Map()
+function withTaskLock(taskId, work) {
+  const key = String(taskId)
+  const previous = taskLocks.get(key) || Promise.resolve()
+  const next = previous.then(work, work)
+  const settled = next.then(() => undefined, () => undefined).finally(() => {
+    if (taskLocks.get(key) === settled) taskLocks.delete(key)
+  })
+  taskLocks.set(key, settled)
+  return next
+}
 
 function settingsRef() {
   return useSettingsStore(piniaInstance)
@@ -155,6 +174,10 @@ async function evaluateDailyBonus() {
 
 // Marks a task complete or re-opens it. Completing a recurring task schedules its next copy.
 export async function applyCompletion(taskId, completed = true) {
+  return withTaskLock(taskId, () => applyCompletionUnlocked(taskId, completed))
+}
+
+async function applyCompletionUnlocked(taskId, completed = true) {
   const existing = await taskRepo.getTask(taskId)
   if (!existing) throw new Error('Task not found.')
   const ui = uiRef()
@@ -176,18 +199,26 @@ export async function applyCompletion(taskId, completed = true) {
         const nextReminder = existing.reminder_at
           ? shiftLocalDateTime(existing.reminder_at, diffDays(existing.due_date, nextDue))
           : null
-        nextTaskId = await taskRepo.createTask(
-          {
-            ...existing,
-            due_date: nextDue,
-            status: 'pending',
-            completed_at: null,
-            reminder_at: nextReminder,
-            is_recurring: 1,
-            sort_order: nextOrder
-          },
-          subtasks.map(subtask => ({ title: subtask.title, is_done: 0 }))
-        )
+        const recurringKey = buildRecurringKey(existing.id, nextDue)
+        // Re-completing a reopened task must reuse its next copy, not add a second one.
+        const existingNext = recurringKey ? await taskRepo.getTaskByIdempotencyKey(recurringKey) : null
+        if (existingNext) {
+          nextTaskId = existingNext.id
+        } else {
+          nextTaskId = await taskRepo.createTask(
+            {
+              ...existing,
+              due_date: nextDue,
+              status: 'pending',
+              completed_at: null,
+              reminder_at: nextReminder,
+              is_recurring: 1,
+              sort_order: nextOrder,
+              idempotency_key: recurringKey
+            },
+            subtasks.map(subtask => ({ title: subtask.title, is_done: 0 }))
+          )
+        }
       }
     })
 
@@ -241,26 +272,50 @@ export async function setTaskStatus(taskId, status) {
   return updated
 }
 
-export async function saveTask(data, { id = null, subtasks } = {}) {
+export async function saveTask(
+  data,
+  { id = null, subtasks, idempotencyKey = null, dedupeWindowMs = DEFAULT_DUPLICATE_WINDOW_MS } = {}
+) {
   const existing = id ? await taskRepo.getTask(id) : null
   const ui = uiRef()
   const payload = buildTaskData(data, existing)
   const cleanSubtasks = normalizeSubtasks(subtasks)
+  const idemKey = normalizeIdempotencyKey(idempotencyKey)
   let taskId = id
   let shouldComplete = false
 
   if (!existing) {
-    const order = payload.sort_order !== undefined ? payload.sort_order : await taskRepo.nextSortOrder(payload.due_date)
+    // Creating is serialized so a fast double submit cannot insert two rows.
+    const created = await runExclusive(async () => {
+      if (idemKey) {
+        const byKey = await taskRepo.getTaskByIdempotencyKey(idemKey)
+        if (byKey) return { id: byKey.id, duplicate: true }
+      }
+      if (dedupeWindowMs > 0) {
+        const since = new Date(Date.now() - dedupeWindowMs).toISOString()
+        const recent = await taskRepo.listTasksCreatedSince(since)
+        const match = findRecentDuplicate(recent, payload, { windowMs: dedupeWindowMs })
+        if (match) return { id: match.id, duplicate: true }
+      }
+      const order = payload.sort_order !== undefined ? payload.sort_order : await taskRepo.nextSortOrder(payload.due_date)
+      const newId = await taskRepo.createTask(
+        {
+          ...payload,
+          status: payload.status === 'completed' ? 'pending' : payload.status,
+          completed_at: null,
+          sort_order: order,
+          idempotency_key: idemKey
+        },
+        cleanSubtasks || []
+      )
+      return { id: newId, duplicate: false }
+    })
+    taskId = created.id
+    if (created.duplicate) {
+      ui.notify('That task is already here.', 'info')
+      return taskId
+    }
     shouldComplete = payload.status === 'completed'
-    taskId = await taskRepo.createTask(
-      {
-        ...payload,
-        status: shouldComplete ? 'pending' : payload.status,
-        completed_at: null,
-        sort_order: order
-      },
-      cleanSubtasks || []
-    )
   } else {
     const becomingComplete = payload.status === 'completed' && existing.status !== 'completed'
     shouldComplete = becomingComplete

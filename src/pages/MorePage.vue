@@ -110,7 +110,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Search, Sparkles, ChevronRight, Settings, ShieldCheck, CalendarDays, CalendarRange, BookOpen, Target,
-  Wallet, HeartPulse, Trophy, Bell, Zap
+  Wallet, HeartPulse, Trophy, Bell, Zap, Dumbbell, Utensils, Apple, Pill
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -146,6 +146,16 @@ const sections = computed(() => [
     title: 'Productivity',
     items: [
       { label: 'Productivity Center', desc: 'Focus, matrix, kanban, time blocks, quick tasks', icon: Zap, bg: '#DCD2FF', to: '/productivity', count: 0 }
+    ]
+  },
+  {
+    title: 'Wellness',
+    items: [
+      { label: 'Workout Tracker', desc: 'Sessions, exercises, routines and records', icon: Dumbbell, bg: '#FFC9B5', to: '/wellness/workouts', count: counts.value.workout_sessions || 0 },
+      { label: 'Meal Planner', desc: 'Weekly meal plans, templates and shopping list', icon: Utensils, bg: '#C9EBD9', to: '/wellness/meals', count: counts.value.meal_plans || 0 },
+      { label: 'Food Diary', desc: 'Food database, meals and nutrition totals', icon: Apple, bg: '#FFE8A8', to: '/wellness/food-diary', count: counts.value.food_diary_entries || 0 },
+      { label: 'Medications', desc: 'Schedules, reminders and intake history', icon: Pill, bg: '#DCD2FF', to: '/wellness/medications', count: counts.value.medications || 0 },
+      { label: 'Self-Care', desc: 'Activities, routines and completion tracking', icon: Sparkles, bg: '#F5C9D9', to: '/wellness/self-care', count: counts.value.self_care_routines || 0 }
     ]
   },
   {

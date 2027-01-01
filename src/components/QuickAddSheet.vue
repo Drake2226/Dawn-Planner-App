@@ -142,6 +142,7 @@ import { useFormat } from 'src/composables/useFormat'
 import { useUiStore } from 'src/stores/ui'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { saveTask } from 'src/services/TaskService'
+import { newTaskKey } from 'src/utils/taskDedupe'
 import { saveEvent } from 'src/services/EventService'
 import { saveJournalEntry } from 'src/services/JournalService'
 import { saveTransaction } from 'src/services/FinanceService'
@@ -167,6 +168,7 @@ const fallbackCategories = {
 const activeType = ref('task')
 const saving = ref(false)
 const error = ref('')
+let taskSubmissionKey = ''
 const categories = reactive({ task: [], event: [], expense: [], journal: [] })
 
 const taskForm = reactive(blankTask())
@@ -222,6 +224,7 @@ function resetForms() {
   Object.assign(eventForm, blankEvent())
   Object.assign(journalForm, blankJournal())
   Object.assign(expenseForm, blankExpense())
+  taskSubmissionKey = newTaskKey()
 }
 
 function onVisible(value) {
@@ -262,7 +265,11 @@ async function save() {
   try {
     if (activeType.value === 'task') {
       if (!taskForm.title.trim()) throw new Error('Please give your task a title.')
-      await saveTask({ ...taskForm, recurrence: 'none', is_recurring: 0 }, { subtasks: [] })
+      await saveTask(
+        { ...taskForm, recurrence: 'none', is_recurring: 0 },
+        { subtasks: [], idempotencyKey: taskSubmissionKey }
+      )
+      taskSubmissionKey = ''
     } else if (activeType.value === 'event') {
       if (!eventForm.title.trim()) throw new Error('Please give your event a title.')
       if (eventForm.end_time <= eventForm.start_time) throw new Error('End time must be after the start time.')

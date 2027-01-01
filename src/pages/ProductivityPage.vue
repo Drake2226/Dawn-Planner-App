@@ -432,7 +432,9 @@
       </div>
       <template #footer>
         <button type="button" class="btn btn-ghost" @click="quickTaskOpen = false">Cancel</button>
-        <button type="button" class="btn btn-primary" :disabled="!nlPreview" @click="confirmNl">Save task</button>
+        <button type="button" class="btn btn-primary" :disabled="!nlPreview || savingNl" @click="confirmNl">
+          {{ savingNl ? 'Saving…' : 'Save task' }}
+        </button>
       </template>
     </ClaySheet>
   </q-page>
@@ -460,6 +462,7 @@ import * as TimeBlockService from 'src/services/TimeBlockService'
 import * as NLService from 'src/services/NaturalLanguageTaskService'
 import { listAllTasks } from 'src/database/repositories/taskRepository'
 import { todayISO } from 'src/utils/dates'
+import { newTaskKey } from 'src/utils/taskDedupe'
 
 const ui = useUiStore()
 const { time } = useFormat()
@@ -656,9 +659,12 @@ const nlInput = ref('')
 const nlPreview = ref(null)
 const nlInfo = ref('')
 const parsingNl = ref(false)
+const savingNl = ref(false)
+const nlSubmissionKey = ref('')
 function openQuickTask() {
   nlPreview.value = null
   nlInfo.value = ''
+  nlSubmissionKey.value = ''
   quickTaskOpen.value = true
 }
 async function parseNl() {
@@ -667,13 +673,15 @@ async function parseNl() {
   try {
     const parsed = await NLService.parseInput(nlInput.value)
     nlPreview.value = NLService.generatePreview(parsed)
+    nlSubmissionKey.value = newTaskKey()
     nlInfo.value = `Confidence: ${Math.round((parsed.confidence || 0) * 100)}%${parsed.requires_clarification ? ' — please review fields.' : ''}`
   } finally {
     parsingNl.value = false
   }
 }
 async function confirmNl() {
-  if (!nlPreview.value) return
+  if (!nlPreview.value || savingNl.value) return
+  savingNl.value = true
   const toSave = {
     title: nlPreview.value.title,
     description: '',
@@ -684,10 +692,11 @@ async function confirmNl() {
     recurrence: nlPreview.value.recurrence
   }
   try {
-    await NLService.createTaskFromInput(toSave)
+    await NLService.createTaskFromInput(toSave, { idempotencyKey: nlSubmissionKey.value })
     ui.notify('Task created')
     nlPreview.value = null
     nlInfo.value = ''
+    nlSubmissionKey.value = ''
     nlInput.value = ''
     quickTaskOpen.value = false
     await loadTasks()
@@ -695,6 +704,8 @@ async function confirmNl() {
     await loadKanban()
   } catch (err) {
     ui.notify(err?.message || 'Could not create task.', 'error')
+  } finally {
+    savingNl.value = false
   }
 }
 

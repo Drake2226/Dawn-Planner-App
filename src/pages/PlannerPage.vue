@@ -270,6 +270,7 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import Sortable from 'sortablejs'
 import {
@@ -285,14 +286,14 @@ import EmptyState from 'src/components/EmptyState.vue'
 import ClaySheet from 'src/components/ClaySheet.vue'
 import TaskEditorSheet from 'src/components/TaskEditorSheet.vue'
 import { useUiStore } from 'src/stores/ui'
+import { useTasksStore } from 'src/stores/tasks'
 import { useFormat } from 'src/composables/useFormat'
-import { PAGE_SIZE, PRIORITIES } from 'src/utils/constants'
+import { PRIORITIES } from 'src/utils/constants'
 import { addDays, formatLongDate, formatRelativeDay, isValidISO, todayISO } from 'src/utils/dates'
 import {
-  deleteTaskById, duplicateTaskById, getDayTasks, getTaskWithSubtasks, moveIncompleteTasks,
+  deleteTaskById, duplicateTaskById, getTaskWithSubtasks, moveIncompleteTasks,
   reorderTasks, saveTask, toggleTaskComplete
 } from 'src/services/TaskService'
-import { countCompletedTasks, listAllTasks, listCompletedTasks } from 'src/database/repositories/taskRepository'
 
 const route = useRoute()
 const router = useRouter()
@@ -304,13 +305,13 @@ const tabOptions = [
   { value: 'history', label: 'Completed history' }
 ]
 
+const tasksStore = useTasksStore()
+const {
+  today, selectedDate, dayTasks, overdueTasks, dayTotal, dayDone, dayPercent,
+  historyItems, historyTotal, historyHasMore, historyLoading
+} = storeToRefs(tasksStore)
 const tab = ref('day')
-const today = ref(todayISO())
-const selectedDate = ref(today.value)
-const dayTasks = ref([])
-const overdueTasks = ref([])
 const showAllOverdue = ref(false)
-const loadingDay = ref(true)
 
 const editorOpen = ref(false)
 const editingTask = ref(null)
@@ -325,18 +326,10 @@ const moving = ref(false)
 const confirmState = reactive({ open: false, title: '', text: '', confirmLabel: 'Confirm', action: null })
 const confirmBusy = ref(false)
 
-const historyItems = ref([])
-const historyTotal = ref(0)
-const historyHasMore = ref(false)
-const historyLoading = ref(false)
-
 const taskListEl = ref(null)
 let sortable = null
 
 const longDateLabel = computed(() => formatLongDate(selectedDate.value))
-const dayTotal = computed(() => dayTasks.value.filter(task => task.status !== 'cancelled').length)
-const dayDone = computed(() => dayTasks.value.filter(task => task.status === 'completed').length)
-const dayPercent = computed(() => (dayTotal.value ? Math.round((dayDone.value / dayTotal.value) * 100) : 0))
 const visibleOverdue = computed(() => (showAllOverdue.value ? overdueTasks.value : overdueTasks.value.slice(0, 2)))
 
 function priorityMeta(priority) {
@@ -358,24 +351,16 @@ function subtaskProgress(task) {
 }
 
 function shiftDay(amount) {
-  selectedDate.value = addDays(selectedDate.value || today.value, amount)
+  tasksStore.shiftDay(amount)
 }
 
 async function loadDay() {
-  loadingDay.value = true
   try {
-    today.value = todayISO()
-    const tasks = await getDayTasks(selectedDate.value)
-    const all = await listAllTasks()
-    dayTasks.value = tasks
-    overdueTasks.value = all
-      .filter(task => task.due_date < today.value && ['pending', 'in_progress'].includes(task.status))
-      .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)
+    await tasksStore.loadDay(selectedDate.value)
   } catch (err) {
     console.error('[Dawn Planner] Planner day failed to load:', err)
     ui.notify(err?.message || 'Tasks could not be loaded.', 'error')
   } finally {
-    loadingDay.value = false
     await nextTick()
     setupSortable()
   }
@@ -417,21 +402,10 @@ function setupSortable() {
 }
 
 async function loadHistory(reset = true) {
-  historyLoading.value = true
   try {
-    if (reset) historyItems.value = []
-    const offset = reset ? 0 : historyItems.value.length
-    const [rows, total] = await Promise.all([
-      listCompletedTasks(PAGE_SIZE, offset),
-      countCompletedTasks()
-    ])
-    historyItems.value = reset ? rows : [...historyItems.value, ...rows]
-    historyTotal.value = total
-    historyHasMore.value = historyItems.value.length < total
+    await tasksStore.loadHistory(reset)
   } catch (err) {
     ui.notify(err?.message || 'History could not be loaded.', 'error')
-  } finally {
-    historyLoading.value = false
   }
 }
 

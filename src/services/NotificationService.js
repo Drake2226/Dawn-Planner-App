@@ -245,6 +245,19 @@ export async function cancelModule(module) {
   await cancelRows(rows.filter(row => row.module === module))
 }
 
+// Cancels every reminder for a module whose record id sits in [minId, maxId].
+// Wellness uses this to replace one record's reminder set without touching others.
+export async function cancelRecordsInRange(module, minId, maxId) {
+  const rows = await repo.listNotifications()
+  await cancelRows(
+    rows.filter(row => {
+      if (row.module !== module) return false
+      const id = Number(row.record_id)
+      return Number.isFinite(id) && id >= minId && id <= maxId
+    })
+  )
+}
+
 export async function disableRecord(id) {
   const row = await repo.getNotification(id)
   if (!row) return

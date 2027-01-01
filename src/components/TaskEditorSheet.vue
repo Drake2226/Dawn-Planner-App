@@ -196,6 +196,7 @@ import { CLAY_COLORS, PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from 'src/ut
 import { todayISO } from 'src/utils/dates'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { saveTask } from 'src/services/TaskService'
+import { newTaskKey } from 'src/utils/taskDedupe'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -208,6 +209,7 @@ const saving = ref(false)
 const error = ref('')
 const subtaskDraft = ref('')
 const categoryOptions = ref([])
+let submissionKey = ''
 
 const form = reactive(blankForm())
 
@@ -287,7 +289,12 @@ async function submit() {
   }
   saving.value = true
   try {
-    const id = await saveTask(form, { id: props.task?.id ?? null, subtasks: cleanSubtasks })
+    const id = await saveTask(form, {
+      id: props.task?.id ?? null,
+      subtasks: cleanSubtasks,
+      idempotencyKey: props.task ? null : submissionKey
+    })
+    submissionKey = ''
     emit('saved', id)
     emit('update:modelValue', false)
   } catch (err) {
@@ -305,6 +312,7 @@ watch(
     error.value = ''
     subtaskDraft.value = ''
     saving.value = false
+    submissionKey = newTaskKey()
     try {
       categoryOptions.value = await listCategories('task')
     } catch {

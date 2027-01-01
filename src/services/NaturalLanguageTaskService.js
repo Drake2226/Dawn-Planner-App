@@ -2,6 +2,7 @@ import { parseTaskInput } from 'src/utils/nlTaskParser'
 import { saveTask } from 'src/services/TaskService'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { isValidISO, todayISO } from 'src/utils/dates'
+import { normalizeIdempotencyKey } from 'src/utils/taskDedupe'
 
 export async function parseInput(text, options = {}) {
   let categories = options.availableCategories
@@ -37,9 +38,24 @@ export function generatePreview(parsed) {
   }
 }
 
+const SUBMISSION_WINDOW_MS = 5000
+// Remembers recent idempotency keys for this session so a double tap returns the first task.
+const recentSubmissions = new Map()
+
+function pruneSubmissions(now = Date.now()) {
+  for (const [key, entry] of recentSubmissions) {
+    if (now - entry.at >= SUBMISSION_WINDOW_MS) recentSubmissions.delete(key)
+  }
+}
+
 export async function createTaskFromInput(parsed, { idempotencyKey = null } = {}) {
   const validation = validateParsedTask(parsed)
   if (!validation.valid) throw new Error(validation.errors.join(' '))
+  const key = normalizeIdempotencyKey(idempotencyKey)
+  if (key) {
+    const recent = recentSubmissions.get(key)
+    if (recent && Date.now() - recent.at < SUBMISSION_WINDOW_MS) return recent.taskId
+  }
   const form = {
     title: parsed.title,
     description: parsed.description || '',
@@ -53,16 +69,23 @@ export async function createTaskFromInput(parsed, { idempotencyKey = null } = {}
     notes: parsed.notes || '',
     status: 'pending'
   }
-  const taskId = await saveTask(form)
+  // TaskService also checks the database by key, so a retry after a restart stays safe.
+  const taskId = await saveTask(form, { idempotencyKey: key })
+  if (key) {
+    pruneSubmissions()
+    recentSubmissions.set(key, { at: Date.now(), taskId })
+  }
   return taskId
 }
 
-// Guard against accidental duplicate submissions within a short window.
-const recentSubmissions = new Map()
 export function isDuplicateSubmission(key) {
-  if (!key) return false
-  const last = recentSubmissions.get(key)
-  if (last && Date.now() - last < 5000) return true
-  recentSubmissions.set(key, Date.now())
-  return false
+  const clean = normalizeIdempotencyKey(key)
+  if (!clean) return false
+  const last = recentSubmissions.get(clean)
+  return Boolean(last && Date.now() - last.at < SUBMISSION_WINDOW_MS)
+}
+
+export function forgetSubmission(key) {
+  const clean = normalizeIdempotencyKey(key)
+  if (clean) recentSubmissions.delete(clean)
 }

@@ -6,6 +6,7 @@ import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
+import { getWellnessCalendarItems } from 'src/services/WellnessOverviewService'
 import {
   addDays,
   advanceByRecurrence,
@@ -152,6 +153,7 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
   const showTasks = filters.tasks !== false
   const showReminders = filters.reminders !== false
   const showMemories = filters.memories !== false
+  const showWellness = filters.wellness !== false
   const categories = Array.isArray(filters.categories) ? filters.categories : []
   const items = []
 
@@ -243,6 +245,14 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
           photoIds: bucket.photoIds
         }
       })
+    }
+  }
+
+  if (showWellness) {
+    const wellnessItems = await getWellnessCalendarItems(rangeStart, rangeEnd)
+    for (const item of wellnessItems) {
+      if (categories.length && !categories.includes(item.category)) continue
+      items.push(item)
     }
   }
 

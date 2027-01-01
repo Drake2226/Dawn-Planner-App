@@ -1,9 +1,10 @@
 import { BUDGET_TABLE_NAMES } from './budgetSchema.js'
 import { FINANCE_TABLE_NAMES } from './financeSchema.js'
 import { JOURNAL_TABLE_NAMES } from './journalSchema.js'
+import { WELLNESS_TABLE_NAMES } from './wellnessBatch4Schema.js'
 
 // SQLite schema. All persistent app data lives in these tables.
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 16
 
 export const TABLE_NAMES = [
   'settings',
@@ -36,7 +37,8 @@ export const TABLE_NAMES = [
   'kanban_task_positions',
   'task_time_blocks',
   ...BUDGET_TABLE_NAMES,
-  ...FINANCE_TABLE_NAMES
+  ...FINANCE_TABLE_NAMES,
+  ...WELLNESS_TABLE_NAMES
 ]
 
 export const SCHEMA_STATEMENTS = [

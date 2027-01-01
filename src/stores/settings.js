@@ -76,6 +76,9 @@ export function defaultSettings() {
       subscription: true,
       debt: true,
       gratitude: true,
+      meal: true,
+      medication: true,
+      selfCare: true,
       custom: true
     },
     lock: {

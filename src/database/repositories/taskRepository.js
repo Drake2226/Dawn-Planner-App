@@ -4,7 +4,7 @@ import { nowISO, placeholders, updateById } from './helpers'
 const TASK_COLUMNS = [
   'title', 'description', 'due_date', 'start_time', 'end_time', 'priority', 'category', 'color',
   'status', 'is_recurring', 'recurrence', 'reminder_at', 'notes', 'sort_order', 'completed_at',
-  'is_urgent', 'is_important'
+  'is_urgent', 'is_important', 'idempotency_key'
 ]
 
 const SUBTASK_COLUMNS = ['title', 'is_done', 'sort_order']
@@ -27,6 +27,28 @@ export async function listTasksInRange(startDate, endDate) {
 export async function getTask(id) {
   const rows = await query('SELECT * FROM tasks WHERE id = ?', [id])
   return rows[0] || null
+}
+
+export async function getTaskByIdempotencyKey(key) {
+  if (!key) return null
+  const rows = await query('SELECT * FROM tasks WHERE idempotency_key = ?', [key])
+  return rows[0] || null
+}
+
+export async function listTasksCreatedSince(isoTimestamp) {
+  return query(
+    'SELECT * FROM tasks WHERE created_at >= ? ORDER BY id ASC',
+    [isoTimestamp]
+  )
+}
+
+export async function listTasksByIdempotencyPrefix(prefix) {
+  const clean = String(prefix || '').trim()
+  if (!clean) return []
+  return query(
+    'SELECT * FROM tasks WHERE idempotency_key LIKE ? ORDER BY created_at ASC, id ASC',
+    [`${clean}%`]
+  )
 }
 
 export async function getSubtasks(taskId) {
@@ -67,13 +89,14 @@ export async function createTask(data, subtasks = []) {
     const id = await insert(
       `INSERT INTO tasks (
         title, description, due_date, start_time, end_time, priority, category, color, status,
-        is_recurring, recurrence, reminder_at, notes, sort_order, completed_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        is_recurring, recurrence, reminder_at, notes, sort_order, completed_at, idempotency_key,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         data.title, data.description ?? '', data.due_date, data.start_time ?? null, data.end_time ?? null,
         data.priority ?? 'medium', data.category ?? 'Personal', data.color ?? '#FFC9B5', data.status ?? 'pending',
         data.is_recurring ? 1 : 0, data.recurrence ?? 'none', data.reminder_at ?? null, data.notes ?? '',
-        Number(data.sort_order) || 0, data.completed_at ?? null, now, now
+        Number(data.sort_order) || 0, data.completed_at ?? null, data.idempotency_key ?? null, now, now
       ]
     )
     await replaceSubtasks(id, subtasks)

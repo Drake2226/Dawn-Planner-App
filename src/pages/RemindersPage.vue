@@ -221,7 +221,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import {
   Plus, Bell, BellOff, BellRing, Repeat, Clock, Send, LoaderCircle, Trash2, CalendarDays,
-  ListTodo, CalendarClock, Sprout, Target, Droplets, Sparkles, Heart
+  ListTodo, CalendarClock, Sprout, Target, Droplets, Sparkles, Heart, Utensils, Pill
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -251,6 +251,9 @@ const notificationModules = [
   { key: 'goal', label: 'Goals', hint: 'Milestones and targets', icon: Target, bg: 'var(--butter)', badge: 'badge--butter' },
   { key: 'water', label: 'Water', hint: 'Hydration nudge', icon: Droplets, bg: 'var(--sky)', badge: 'badge--sky' },
   { key: 'gratitude', label: 'Gratitude', hint: 'Daily gratitude nudge', icon: Heart, bg: 'var(--rose)', badge: 'badge--rose' },
+  { key: 'meal', label: 'Meals', hint: 'Planned meal reminders', icon: Utensils, bg: 'var(--mint)', badge: 'badge--mint' },
+  { key: 'medication', label: 'Medications', hint: 'Medication schedule reminders', icon: Pill, bg: 'var(--lavender)', badge: 'badge--pastel' },
+  { key: 'selfCare', label: 'Self-care', hint: 'Routine reminders', icon: Sparkles, bg: 'var(--rose)', badge: 'badge--rose' },
   { key: 'custom', label: 'Custom', hint: 'Anything else', icon: Sparkles, bg: 'var(--rose)', badge: 'badge--rose' }
 ]
 

@@ -6,6 +6,7 @@ import { useUiStore } from 'src/stores/ui'
 import { Preferences } from '@capacitor/preferences'
 import { processRecurringTransactions } from 'src/services/FinanceService'
 import { restoreWebReminders } from 'src/services/NotificationService'
+import { syncAllWellnessReminders } from 'src/services/WellnessReminderService'
 import { runBudgetAutomation } from 'src/services/BudgetAutomation'
 
 function errorMessage(error) {
@@ -73,6 +74,11 @@ export async function bootstrap(pinia) {
     ui.bootStep = 'Restoring your reminders…'
     ui.bootProgress = 92
     await restoreWebReminders()
+    try {
+      await syncAllWellnessReminders()
+    } catch (error) {
+      console.warn('[Dawn Planner] Wellness reminders skipped:', error)
+    }
     // Local-only budget analysis: bill reminders and recommendations from recorded data.
     try {
       await runBudgetAutomation()
