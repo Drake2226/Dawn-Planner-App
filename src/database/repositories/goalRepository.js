@@ -3,11 +3,11 @@ import { nowISO, updateById } from './helpers'
 
 const GOAL_COLUMNS = [
   'title', 'description', 'category', 'goal_type', 'target_date', 'progress', 'status', 'image',
-  'color', 'reminder_at'
+  'color', 'reminder_at', 'life_area_id', 'priority', 'is_on_hold', 'start_date'
 ]
-const MILESTONE_COLUMNS = ['title', 'is_done', 'due_date', 'sort_order']
+const MILESTONE_COLUMNS = ['title', 'is_done', 'due_date', 'sort_order', 'description', 'notes', 'completed_at']
 
-function buildGoalFilter({ goalType = '', status = '', category = '', search = '' } = {}) {
+function buildGoalFilter({ goalType = '', status = '', category = '', search = '', lifeAreaId = null } = {}) {
   const where = ['1 = 1']
   const values = []
   if (goalType) {
@@ -23,6 +23,10 @@ function buildGoalFilter({ goalType = '', status = '', category = '', search = '
   if (category) {
     where.push('category = ?')
     values.push(category)
+  }
+  if (lifeAreaId) {
+    where.push('life_area_id = ?')
+    values.push(Number(lifeAreaId))
   }
   if (String(search || '').trim()) {
     const like = `%${String(search).trim().toLowerCase()}%`
@@ -51,12 +55,14 @@ export async function createGoal(data) {
   return insert(
     `INSERT INTO personal_goals (
       title, description, category, goal_type, target_date, progress, status, image, color, reminder_at,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      life_area_id, priority, is_on_hold, start_date, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.title, data.description ?? '', data.category ?? 'Personal', data.goal_type ?? 'short',
       data.target_date ?? null, Math.min(100, Math.max(0, Number(data.progress) || 0)), data.status ?? 'active',
-      data.image ?? '', data.color ?? '#DCD2FF', data.reminder_at ?? null, now, now
+      data.image ?? '', data.color ?? '#DCD2FF', data.reminder_at ?? null,
+      data.life_area_id ?? null, data.priority ?? 'medium', Number(data.is_on_hold) ? 1 : 0, data.start_date ?? null,
+      now, now
     ]
   )
 }
@@ -87,9 +93,12 @@ export async function addMilestone(goalId, data) {
   const title = String(data.title || '').trim()
   if (!title) throw new Error('Milestone title is required.')
   return insert(
-    `INSERT INTO goal_milestones (goal_id, title, is_done, due_date, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [goalId, title, data.is_done ? 1 : 0, data.due_date ?? null, Number(data.sort_order) || 0, now, now]
+    `INSERT INTO goal_milestones (goal_id, title, is_done, due_date, sort_order, description, notes, completed_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      goalId, title, data.is_done ? 1 : 0, data.due_date ?? null, Number(data.sort_order) || 0,
+      String(data.description || '').trim(), String(data.notes || '').trim(), data.completed_at ?? null, now, now
+    ]
   )
 }
 
@@ -97,6 +106,14 @@ export async function updateMilestone(id, data) {
   const copy = { ...data }
   if (copy.is_done !== undefined) copy.is_done = copy.is_done ? 1 : 0
   await updateById('goal_milestones', MILESTONE_COLUMNS, id, copy)
+}
+
+export async function reorderMilestones(orderedIds = []) {
+  let order = 0
+  for (const id of orderedIds) {
+    await updateById('goal_milestones', ['sort_order'], Number(id), { sort_order: order })
+    order += 1
+  }
 }
 
 export async function deleteMilestone(id) {

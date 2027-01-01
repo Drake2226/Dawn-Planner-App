@@ -20,7 +20,10 @@ defineEmits(['select'])
 
 const { time } = useFormat()
 
-const isDone = computed(() => props.item.item_type === 'task' && props.item.status === 'completed')
+const isDone = computed(() =>
+  (props.item.item_type === 'task' && props.item.status === 'completed') ||
+  (props.item.item_type === 'milestone' && props.item.status === 'completed')
+)
 const hasConflict = computed(() => Array.isArray(props.item.conflicts) && props.item.conflicts.length > 0)
 const timeLabel = computed(() => {
   const item = props.item
@@ -36,6 +39,8 @@ const timeLabel = computed(() => {
 const metaLabel = computed(() => {
   const item = props.item
   if (item.item_type === 'task') return `${item.category || 'Personal'} · ${String(item.status || 'pending').replace('_', ' ')}`
+  if (item.item_type === 'milestone') return `Milestone · ${item.source?.goal_title || 'Goal'}`
+  if (item.item_type === 'goal-deadline') return 'Goal deadline'
   if (item.item_type === 'reminder') return 'Reminder'
   if (item.item_type === 'journal') {
     const count = Number(item.source?.photoCount) || 0

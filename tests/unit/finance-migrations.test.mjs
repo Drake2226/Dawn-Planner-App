@@ -46,10 +46,25 @@ import {
   WELLNESS_DEFAULT_WORKOUT_CATEGORIES,
   WELLNESS_TABLE_NAMES
 } from '../../src/database/schema/wellnessBatch4Schema.js'
+import {
+  GROWTH_BATCH5_ALTERS,
+  GROWTH_BATCH5_INDEX_STATEMENTS,
+  GROWTH_BATCH5_STATEMENTS,
+  GROWTH_DEFAULT_LIFE_AREAS,
+  GROWTH_TABLE_NAMES
+} from '../../src/database/schema/growthBatch5Schema.js'
 
 const NOW = '2025-01-31T00:00:00.000Z'
 
-function rowsOf(db, sql) {
+function rowsOf(db, sql, params = []) {
+  if (params.length) {
+    const statement = db.prepare(sql)
+    statement.bind(params)
+    const rows = []
+    while (statement.step()) rows.push(statement.getAsObject())
+    statement.free()
+    return rows
+  }
   const result = db.exec(sql)
   if (!result.length) return []
   const { columns, values } = result[0]
@@ -110,7 +125,7 @@ function seedLegacyV5(db) {
   )
 }
 
-test('migrations 6-16 preserve legacy data and add the complete finance, journal, task and wellness schema', async () => {
+test('migrations 6-17 preserve legacy data and add the complete finance, journal, task, wellness and growth schema', async () => {
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   try {
@@ -484,6 +499,209 @@ test('migrations 6-16 preserve legacy data and add the complete finance, journal
     assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM self_care_routine_items')), 0)
     assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM self_care_completions')), 0)
 
+    // Legacy goals and milestones created before migration 17 must survive.
+    db.run(
+      `INSERT INTO personal_goals (id, title, description, category, goal_type, progress, status, image, color, created_at, updated_at)
+       VALUES (1, 'Legacy goal', 'Old dream', 'Personal', 'short', 50, 'active', '', '#DCD2FF', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO goal_milestones (id, goal_id, title, is_done, sort_order, created_at, updated_at)
+       VALUES (1, 1, 'Legacy milestone', 0, 0, ?, ?)`,
+      [NOW, NOW]
+    )
+
+    // Migration 17: personal growth batch 5 (additive tables, columns, indexes and defaults).
+    for (const statement of GROWTH_BATCH5_STATEMENTS) db.run(statement)
+    const goalColumns = new Set(rowsOf(db, 'PRAGMA table_info(personal_goals)').map(row => row.name))
+    const milestoneColumns = new Set(rowsOf(db, 'PRAGMA table_info(goal_milestones)').map(row => row.name))
+    const taskColumnsGrowth = new Set(rowsOf(db, 'PRAGMA table_info(tasks)').map(row => row.name))
+    for (const item of GROWTH_BATCH5_ALTERS) {
+      const columns = item.table === 'personal_goals'
+        ? goalColumns
+        : item.table === 'goal_milestones'
+          ? milestoneColumns
+          : taskColumnsGrowth
+      if (!columns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        columns.add(item.column)
+      }
+    }
+    for (const statement of GROWTH_BATCH5_INDEX_STATEMENTS) db.run(statement)
+    for (const [name, icon, color] of GROWTH_DEFAULT_LIFE_AREAS) {
+      db.run(
+        `INSERT OR IGNORE INTO life_areas (name, description, icon, color, sort_order, is_default, is_archived, created_at, updated_at)
+         VALUES (?, '', ?, ?, ?, 1, 0, ?, ?)`,
+        [name, icon, color, GROWTH_DEFAULT_LIFE_AREAS.findIndex(item => item[0] === name), NOW, NOW]
+      )
+    }
+    db.run(
+      `INSERT OR IGNORE INTO goal_review_schedules (id, review_type, interval_days, reminder_time, is_enabled, created_at, updated_at)
+       VALUES (1, 'monthly', 30, '09:00', 0, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run('PRAGMA user_version = 17')
+
+    const legacyGoal = rowsOf(db, 'SELECT * FROM personal_goals WHERE id = 1')[0]
+    assert.ok(legacyGoal, 'legacy goal was preserved')
+    assert.equal(legacyGoal.title, 'Legacy goal')
+    assert.equal(legacyGoal.progress, 50)
+    assert.equal(legacyGoal.priority, 'medium')
+    assert.equal(legacyGoal.is_on_hold, 0)
+    assert.equal(legacyGoal.life_area_id, null)
+    assert.equal(legacyGoal.start_date, null)
+    const legacyMilestone = rowsOf(db, 'SELECT * FROM goal_milestones WHERE id = 1')[0]
+    assert.ok(legacyMilestone, 'legacy milestone was preserved')
+    assert.equal(legacyMilestone.title, 'Legacy milestone')
+    assert.equal(legacyMilestone.description, '')
+    assert.equal(legacyMilestone.notes, '')
+    assert.equal(legacyMilestone.completed_at, null)
+    assert.equal(rowsOf(db, 'SELECT * FROM tasks WHERE id = 1')[0].goal_id, null)
+    assert.equal(rowsOf(db, 'SELECT * FROM tasks WHERE id = 1')[0].goal_milestone_id, null)
+
+    // Default life areas are seeded once and stay unique by name.
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM life_areas WHERE is_default = 1')), GROWTH_DEFAULT_LIFE_AREAS.length)
+    for (const [name] of GROWTH_DEFAULT_LIFE_AREAS) {
+      db.run(
+        `INSERT OR IGNORE INTO life_areas (name, description, icon, color, sort_order, is_default, is_archived, created_at, updated_at)
+         VALUES (?, '', 'sparkles', '#DCD2FF', 99, 1, 0, ?, ?)`,
+        [name, NOW, NOW]
+      )
+    }
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM life_areas')), GROWTH_DEFAULT_LIFE_AREAS.length)
+    assert.throws(() => {
+      db.run(`INSERT INTO life_areas (name, created_at, updated_at) VALUES ('Health and Fitness', ?, ?)`, [NOW, NOW])
+    })
+
+    // Life area assessments keep full history and validate the 1-10 scale.
+    const firstArea = rowsOf(db, "SELECT * FROM life_areas WHERE name = 'Finance and Money'")[0]
+    db.run(
+      `INSERT INTO life_area_assessments (id, life_area_id, rating, note, assessed_at, created_at, updated_at)
+       VALUES (1, ?, 4, 'Starting point', '2025-01-01', ?, ?), (2, ?, 7, 'Better', '2025-01-15', ?, ?)`,
+      [firstArea.id, NOW, NOW, firstArea.id, NOW, NOW]
+    )
+    assert.equal(rowsOf(db, 'SELECT * FROM life_area_assessments WHERE life_area_id = ?', [firstArea.id]).length, 2)
+    assert.throws(() => {
+      db.run(`INSERT INTO life_area_assessments (life_area_id, rating, assessed_at, created_at, updated_at)
+              VALUES (?, 11, '2025-01-20', ?, ?)`, [firstArea.id, NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO life_area_assessments (life_area_id, rating, assessed_at, created_at, updated_at)
+              VALUES (?, 0, '2025-01-20', ?, ?)`, [firstArea.id, NOW, NOW])
+    })
+
+    // One roadmap per goal; invalid statuses are rejected and goal deletion cascades.
+    db.run(
+      `INSERT INTO goal_roadmaps (id, goal_id, title, priority, life_area_id, status, created_at, updated_at)
+       VALUES (1, 1, 'Legacy goal roadmap', 'high', ?, 'not_started', ?, ?)`,
+      [firstArea.id, NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_roadmaps (goal_id, title, created_at, updated_at)
+              VALUES (1, 'Duplicate', ?, ?)`, [NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_roadmaps (goal_id, title, status, created_at, updated_at)
+              VALUES (2, 'Bad', 'paused', ?, ?)`, [NOW, NOW])
+    })
+
+    // Vision boards cascade items, and items keep working with missing linked goals.
+    db.run(`INSERT INTO vision_boards (id, title, theme, is_featured, created_at, updated_at) VALUES (1, 'My future', 'mint', 1, ?, ?)`, [NOW, NOW])
+    db.run(
+      `INSERT INTO vision_board_items (id, board_id, item_type, title, content, goal_id, image_path, created_at, updated_at)
+       VALUES (1, 1, 'quote', 'Dream big', 'Dream big', NULL, '', ?, ?),
+              (2, 1, 'goal', 'Legacy goal', '', 1, '', ?, ?),
+              (3, 1, 'image', 'Photo', '', NULL, 'data:image/png;base64,AAAA', ?, ?)`,
+      [NOW, NOW, NOW, NOW, NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO vision_board_items (board_id, item_type, created_at, updated_at)
+              VALUES (1, 'video', ?, ?)`, [NOW, NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO vision_boards (title, theme, created_at, updated_at) VALUES ('Bad theme', 'neon', ?, ?)`, [NOW, NOW])
+    })
+    db.run('DELETE FROM personal_goals WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM goal_roadmaps WHERE goal_id = 1')), 0)
+    const preservedItem = rowsOf(db, 'SELECT * FROM vision_board_items WHERE id = 2')[0]
+    assert.equal(preservedItem.goal_id, null, 'vision item keeps existing after its goal is deleted')
+    db.run('DELETE FROM vision_boards WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM vision_board_items')), 0)
+
+    // Action steps link to tasks; deleting a goal keeps the task without the link.
+    db.run(`INSERT INTO personal_goals (id, title, created_at, updated_at) VALUES (2, 'Savings goal', ?, ?)`, [NOW, NOW])
+    db.run(
+      `INSERT INTO goal_milestones (id, goal_id, title, sort_order, created_at, updated_at)
+       VALUES (2, 2, 'Save first 25k', 0, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO tasks (id, title, due_date, goal_id, goal_milestone_id, created_at, updated_at)
+       VALUES (900, 'Set monthly target', '2025-02-01', 2, 2, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run('DELETE FROM personal_goals WHERE id = 2')
+    const keptTask = rowsOf(db, 'SELECT * FROM tasks WHERE id = 900')[0]
+    assert.ok(keptTask, 'linked task was preserved')
+    assert.equal(keptTask.goal_id, null)
+    assert.equal(keptTask.goal_milestone_id, null)
+
+    // Reviews keep responses and immutable per-type snapshots; deleting cascades.
+    db.run(
+      `INSERT INTO goal_reviews (id, review_type, title, period_start, period_end, review_date, status, created_at, updated_at)
+       VALUES (1, 'monthly', 'January review', '2025-01-01', '2025-01-31', '2025-01-31', 'draft', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_reviews (review_type, title, period_start, period_end, review_date, status, created_at, updated_at)
+              VALUES ('daily', 'Bad', '2025-01-01', '2025-01-01', '2025-01-01', 'draft', ?, ?)`, [NOW, NOW])
+    })
+    db.run(
+      `INSERT INTO goal_review_responses (review_id, question_key, question_text, response_text, position, created_at, updated_at)
+       VALUES (1, 'progress', 'What progress?', 'Some', 0, ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_review_responses (review_id, question_key, question_text, position, created_at, updated_at)
+              VALUES (1, 'progress', 'Again', 1, ?, ?)`, [NOW, NOW])
+    })
+    db.run(
+      `INSERT INTO goal_review_snapshots (review_id, snapshot_type, data, created_at)
+       VALUES (1, 'stats', '{}', ?), (1, 'goals', '[]', ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_review_snapshots (review_id, snapshot_type, data, created_at)
+              VALUES (1, 'goals', '[]', ?)`, [NOW])
+    })
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_review_snapshots (review_id, snapshot_type, data, created_at)
+              VALUES (1, 'predictions', '{}', ?)`, [NOW])
+    })
+    const scheduleRow = rowsOf(db, 'SELECT * FROM goal_review_schedules WHERE id = 1')[0]
+    assert.ok(scheduleRow, 'default review schedule exists')
+    assert.equal(scheduleRow.review_type, 'monthly')
+    assert.equal(scheduleRow.is_enabled, 0)
+    assert.throws(() => {
+      db.run(`INSERT INTO goal_review_schedules (review_type, interval_days, reminder_time, created_at, updated_at)
+              VALUES ('monthly', 0, '09:00', ?, ?)`, [NOW, NOW])
+    })
+    db.run('DELETE FROM goal_reviews WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM goal_review_responses')), 0)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM goal_review_snapshots')), 0)
+
+    // Deleting a custom life area cascades assessments and clears references.
+    db.run(`INSERT INTO life_areas (id, name, created_at, updated_at) VALUES (99, 'Custom Area', ?, ?)`, [NOW, NOW])
+    db.run(
+      `INSERT INTO life_area_assessments (life_area_id, rating, assessed_at, created_at, updated_at)
+       VALUES (99, 8, '2025-01-10', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(`INSERT INTO personal_goals (id, title, life_area_id, created_at, updated_at) VALUES (3, 'Area goal', 99, ?, ?)`, [NOW, NOW])
+    db.run('DELETE FROM life_areas WHERE id = 99')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM life_area_assessments WHERE life_area_id = 99')), 0)
+    assert.equal(rowsOf(db, 'SELECT * FROM personal_goals WHERE id = 3')[0].life_area_id, null)
+
     const legacyEntry = rowsOf(db, 'SELECT * FROM journal_entries WHERE id = 1')[0]
     assert.ok(legacyEntry, 'legacy journal entry was preserved')
     assert.equal(legacyEntry.title, 'Legacy page')
@@ -536,7 +754,7 @@ test('migrations 6-16 preserve legacy data and add the complete finance, journal
     db.run('DELETE FROM journal_entries WHERE id = 1')
     assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM journal_attachments')), 0)
 
-    assert.equal(SCHEMA_VERSION, 16)
+    assert.equal(SCHEMA_VERSION, 17)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
     // Every declared table (including the budget, finance and journal tables) exists.
@@ -548,6 +766,7 @@ test('migrations 6-16 preserve legacy data and add the complete finance, journal
     for (const table of BUDGET_TABLE_NAMES) assert.ok(existingTables.has(table), `missing budget table ${table}`)
     for (const table of JOURNAL_TABLE_NAMES) assert.ok(existingTables.has(table), `missing journal table ${table}`)
     for (const table of WELLNESS_TABLE_NAMES) assert.ok(existingTables.has(table), `missing wellness table ${table}`)
+    for (const table of GROWTH_TABLE_NAMES) assert.ok(existingTables.has(table), `missing growth table ${table}`)
 
     // Backup compatibility: every table the backup layer iterates over is queryable.
     assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)

@@ -79,6 +79,8 @@ export function defaultSettings() {
       meal: true,
       medication: true,
       selfCare: true,
+      roadmap: true,
+      goalReview: true,
       custom: true
     },
     lock: {

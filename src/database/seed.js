@@ -1,5 +1,6 @@
 import { insert, query, run } from 'src/database/connection'
 import { INTEGRATION_SEED_STATEMENTS } from 'src/database/schema/budgetSchema'
+import { GROWTH_DEFAULT_LIFE_AREAS } from 'src/database/schema/growthBatch5Schema'
 import {
   JOURNAL_DEFAULT_GRATITUDE_CATEGORIES,
   JOURNAL_DEFAULT_MOODS,
@@ -141,6 +142,20 @@ export async function seedDefaults() {
       [prompt.category, prompt.text, now, now]
     )
   }
+  let lifeAreaOrder = 0
+  for (const [name, icon, color] of GROWTH_DEFAULT_LIFE_AREAS) {
+    await run(
+      `INSERT OR IGNORE INTO life_areas (name, description, icon, color, sort_order, is_default, is_archived, created_at, updated_at)
+       VALUES (?, '', ?, ?, ?, 1, 0, ?, ?)`,
+      [name, icon, color, lifeAreaOrder, now, now]
+    )
+    lifeAreaOrder += 1
+  }
+  await run(
+    `INSERT OR IGNORE INTO goal_review_schedules (id, review_type, interval_days, reminder_time, is_enabled, created_at, updated_at)
+     VALUES (1, 'monthly', 30, '09:00', 0, ?, ?)`,
+    [now, now]
+  )
 
   const progress = await query('SELECT id FROM user_progress WHERE id = 1')
   if (!progress.length) {

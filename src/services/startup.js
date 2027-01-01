@@ -7,6 +7,7 @@ import { Preferences } from '@capacitor/preferences'
 import { processRecurringTransactions } from 'src/services/FinanceService'
 import { restoreWebReminders } from 'src/services/NotificationService'
 import { syncAllWellnessReminders } from 'src/services/WellnessReminderService'
+import { syncAllGrowthReminders } from 'src/services/GrowthReminderService'
 import { runBudgetAutomation } from 'src/services/BudgetAutomation'
 
 function errorMessage(error) {
@@ -78,6 +79,11 @@ export async function bootstrap(pinia) {
       await syncAllWellnessReminders()
     } catch (error) {
       console.warn('[Dawn Planner] Wellness reminders skipped:', error)
+    }
+    try {
+      await syncAllGrowthReminders()
+    } catch (error) {
+      console.warn('[Dawn Planner] Growth reminders skipped:', error)
     }
     // Local-only budget analysis: bill reminders and recommendations from recorded data.
     try {

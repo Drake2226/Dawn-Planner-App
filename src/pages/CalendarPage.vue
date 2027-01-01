@@ -41,6 +41,9 @@
         <button type="button" class="chip" :class="{ 'chip--active': filters.wellness }" :aria-pressed="filters.wellness" @click="filters.wellness = !filters.wellness">
           Wellness
         </button>
+        <button type="button" class="chip" :class="{ 'chip--active': filters.growth }" :aria-pressed="filters.growth" @click="filters.growth = !filters.growth">
+          <Target :size="13" /> Growth
+        </button>
       </div>
       <button type="button" class="icon-btn icon-btn--sm filter-btn" :class="{ active: filters.categories.length }" aria-label="Filter categories" @click="filterSheetOpen = true">
         <SlidersHorizontal :size="18" />
@@ -215,6 +218,13 @@
           </div>
           <button type="button" class="switch" role="switch" :aria-checked="filters.wellness" aria-label="Show wellness items" @click="filters.wellness = !filters.wellness"></button>
         </div>
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="switch-title">Growth</span>
+            <span class="tiny">Show roadmap milestones and goal deadlines.</span>
+          </div>
+          <button type="button" class="switch" role="switch" :aria-checked="filters.growth" aria-label="Show growth items" @click="filters.growth = !filters.growth"></button>
+        </div>
       </div>
       <p class="field-label" style="margin: 14px 0 8px">Categories</p>
       <div class="chip-row wrap" role="group" aria-label="Filter by category">
@@ -248,7 +258,7 @@
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import {
-  Plus, ChevronLeft, ChevronRight, CalendarDays, ListTodo, Bell, SlidersHorizontal, TriangleAlert, Images
+  Plus, ChevronLeft, ChevronRight, CalendarDays, ListTodo, Bell, SlidersHorizontal, TriangleAlert, Images, Target
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -284,7 +294,7 @@ const today = ref(todayISO())
 const viewMode = ref('month')
 const anchorDate = ref(today.value)
 const selectedDate = ref(today.value)
-const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, wellness: true, categories: [] })
+const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, wellness: true, growth: true, categories: [] })
 const items = ref([])
 const loading = ref(true)
 const categories = ref([])
@@ -421,6 +431,7 @@ async function loadItems() {
       reminders: filters.reminders,
       memories: filters.memories,
       wellness: filters.wellness,
+      growth: filters.growth,
       categories: filters.categories
     })
     items.value = rows
@@ -487,6 +498,7 @@ function resetFilters() {
   filters.reminders = true
   filters.memories = true
   filters.wellness = true
+  filters.growth = true
   filters.categories = []
 }
 
@@ -529,6 +541,9 @@ async function openItem(item) {
     window.location.hash = '#/reminders'
   } else if (item.item_type === 'journal') {
     window.location.hash = `#/journal/entries?entry=${encodeURIComponent(item.id)}&date=${encodeURIComponent(item.date || selectedDate.value)}`
+  } else if (['milestone', 'goal-deadline'].includes(item.item_type)) {
+    const goalId = item.source?.goal_id || item.id
+    window.location.hash = `#/growth/roadmaps?goal=${encodeURIComponent(goalId)}`
   } else if (['workout', 'meal', 'medication', 'self-care'].includes(item.item_type)) {
     const routes = {
       workout: '/wellness/workouts',

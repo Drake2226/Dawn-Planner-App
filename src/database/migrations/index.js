@@ -12,6 +12,12 @@ import {
   WELLNESS_DEFAULT_WORKOUT_CATEGORIES
 } from 'src/database/schema/wellnessBatch4Schema'
 import {
+  GROWTH_BATCH5_ALTERS,
+  GROWTH_BATCH5_INDEX_STATEMENTS,
+  GROWTH_BATCH5_STATEMENTS,
+  GROWTH_DEFAULT_LIFE_AREAS
+} from 'src/database/schema/growthBatch5Schema'
+import {
   TASK_BATCH1_ALTERS,
   TASK_BATCH1_INDEX_STATEMENTS
 } from 'src/database/schema/taskSchema'
@@ -345,6 +351,38 @@ export const migrations = [
           [name, color, now, now]
         )
       }
+    }
+  },
+  {
+    version: 17,
+    name: 'personal_growth_batch5',
+    statements: [...GROWTH_BATCH5_STATEMENTS],
+    async run() {
+      // Columns are added before the indexes that reference them.
+      for (const item of GROWTH_BATCH5_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of GROWTH_BATCH5_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+      const now = new Date().toISOString()
+      let order = 0
+      for (const [name, icon, color] of GROWTH_DEFAULT_LIFE_AREAS) {
+        await run(
+          `INSERT OR IGNORE INTO life_areas (name, description, icon, color, sort_order, is_default, is_archived, created_at, updated_at)
+           VALUES (?, '', ?, ?, ?, 1, 0, ?, ?)`,
+          [name, icon, color, order, now, now]
+        )
+        order += 1
+      }
+      await run(
+        `INSERT OR IGNORE INTO goal_review_schedules (id, review_type, interval_days, reminder_time, is_enabled, created_at, updated_at)
+         VALUES (1, 'monthly', 30, '09:00', 0, ?, ?)`,
+        [now, now]
+      )
     }
   }
 ]

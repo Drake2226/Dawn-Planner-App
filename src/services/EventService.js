@@ -7,6 +7,7 @@ import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
 import { getWellnessCalendarItems } from 'src/services/WellnessOverviewService'
+import { getGrowthCalendarItems } from 'src/services/PersonalGrowthService'
 import {
   addDays,
   advanceByRecurrence,
@@ -154,6 +155,7 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
   const showReminders = filters.reminders !== false
   const showMemories = filters.memories !== false
   const showWellness = filters.wellness !== false
+  const showGrowth = filters.growth !== false
   const categories = Array.isArray(filters.categories) ? filters.categories : []
   const items = []
 
@@ -251,6 +253,14 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
   if (showWellness) {
     const wellnessItems = await getWellnessCalendarItems(rangeStart, rangeEnd)
     for (const item of wellnessItems) {
+      if (categories.length && !categories.includes(item.category)) continue
+      items.push(item)
+    }
+  }
+
+  if (showGrowth) {
+    const growthItems = await getGrowthCalendarItems(rangeStart, rangeEnd)
+    for (const item of growthItems) {
       if (categories.length && !categories.includes(item.category)) continue
       items.push(item)
     }

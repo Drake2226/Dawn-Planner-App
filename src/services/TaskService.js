@@ -104,7 +104,11 @@ function buildTaskData(data, existing = null) {
     reminder_at: data.reminder_at || null,
     notes: String(data.notes ?? existing?.notes ?? '').trim(),
     sort_order: data.sort_order !== undefined ? Number(data.sort_order) : existing?.sort_order,
-    completed_at: completedAt
+    completed_at: completedAt,
+    goal_id: data.goal_id !== undefined ? (data.goal_id ? Number(data.goal_id) : null) : (existing?.goal_id ?? null),
+    goal_milestone_id: data.goal_milestone_id !== undefined
+      ? (data.goal_milestone_id ? Number(data.goal_milestone_id) : null)
+      : (existing?.goal_milestone_id ?? null)
   }
 }
 

@@ -4,7 +4,7 @@ import { nowISO, placeholders, updateById } from './helpers'
 const TASK_COLUMNS = [
   'title', 'description', 'due_date', 'start_time', 'end_time', 'priority', 'category', 'color',
   'status', 'is_recurring', 'recurrence', 'reminder_at', 'notes', 'sort_order', 'completed_at',
-  'is_urgent', 'is_important', 'idempotency_key'
+  'is_urgent', 'is_important', 'idempotency_key', 'goal_id', 'goal_milestone_id'
 ]
 
 const SUBTASK_COLUMNS = ['title', 'is_done', 'sort_order']
@@ -90,13 +90,15 @@ export async function createTask(data, subtasks = []) {
       `INSERT INTO tasks (
         title, description, due_date, start_time, end_time, priority, category, color, status,
         is_recurring, recurrence, reminder_at, notes, sort_order, completed_at, idempotency_key,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        goal_id, goal_milestone_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         data.title, data.description ?? '', data.due_date, data.start_time ?? null, data.end_time ?? null,
         data.priority ?? 'medium', data.category ?? 'Personal', data.color ?? '#FFC9B5', data.status ?? 'pending',
         data.is_recurring ? 1 : 0, data.recurrence ?? 'none', data.reminder_at ?? null, data.notes ?? '',
-        Number(data.sort_order) || 0, data.completed_at ?? null, data.idempotency_key ?? null, now, now
+        Number(data.sort_order) || 0, data.completed_at ?? null, data.idempotency_key ?? null,
+        data.goal_id ? Number(data.goal_id) : null, data.goal_milestone_id ? Number(data.goal_milestone_id) : null,
+        now, now
       ]
     )
     await replaceSubtasks(id, subtasks)

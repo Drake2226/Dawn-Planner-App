@@ -194,9 +194,13 @@ const MODULE_TABLES = {
     filename: 'dawn-planner-reading'
   },
   goals: {
-    label: 'Goals and milestones',
-    tables: ['personal_goals', 'goal_milestones'],
-    filename: 'dawn-planner-goals'
+    label: 'Personal growth, goals, roadmaps, life areas, vision boards and reviews',
+    tables: [
+      'personal_goals', 'goal_milestones', 'life_areas', 'life_area_assessments', 'goal_roadmaps',
+      'vision_boards', 'vision_board_items', 'goal_reviews', 'goal_review_responses',
+      'goal_review_snapshots', 'goal_review_schedules'
+    ],
+    filename: 'dawn-planner-personal-growth'
   },
   personal: {
     label: 'All personal records',
