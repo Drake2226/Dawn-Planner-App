@@ -771,6 +771,8 @@ body.body--dark .btn-danger {
 .field-select,
 .field-textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
   border: 0;
   outline: none;
@@ -824,13 +826,20 @@ body.body--dark .field-select {
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-bottom: 14px;
 }
 
 .field-row .field {
   margin-bottom: 0;
+  min-width: 0;
+}
+
+.field-input[type='date'],
+.field-input[type='time'] {
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 .field-hint {

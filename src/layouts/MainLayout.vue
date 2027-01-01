@@ -90,7 +90,10 @@ const BOOT_MIN_MS = 1400
 const bootMinDone = ref(false)
 let bootHoldTimer = null
 
-const showFab = computed(() => !HIDDEN_FAB_ROUTES.includes(String(route.name || '')))
+const showFab = computed(() => {
+  const name = String(route.name || '')
+  return !name.startsWith('wellness') && !HIDDEN_FAB_ROUTES.includes(name)
+})
 const showLoading = computed(() =>
   !bootMinDone.value || ui.booting || (!ui.dbReady && !ui.dbError)
 )
