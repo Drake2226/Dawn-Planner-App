@@ -63,7 +63,24 @@ export function defaultSettings() {
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
     weekStart: 1,
+    calendarSyncEnabled: true,
+    calendarAutoSync: true,
+    conflictBufferMinutes: 15,
+    workingHoursStart: '09:00',
+    workingHoursEnd: '18:00',
+    workingHoursDays: [1, 2, 3, 4, 5],
+    defaultTaskMinutes: 30,
+    locationRemindersEnabled: true,
+    locationDefaultRadius: 150,
+    locationCooldownMinutes: 30,
     gamification: true,
+    gamificationChallenges: 3,
+    gamificationQuests: 3,
+    protectionMode: 'manual',
+    protectionMaxDays: 3,
+    protectionWindowDays: 2,
+    protectionMinStreak: 3,
+    protectionCost: 1,
     waterReminderTime: '10:00',
     notifications: {
       enabled: true,
@@ -81,7 +98,8 @@ export function defaultSettings() {
       selfCare: true,
       roadmap: true,
       goalReview: true,
-      custom: true
+      custom: true,
+      location: true
     },
     lock: {
       enabled: false,
@@ -123,8 +141,46 @@ function normalize(raw) {
     theme: normalizeThemeMode(data.theme),
     textSize: normalizeTextSize(data.textSize),
     notifications: { ...defaults.notifications, ...(data.notifications || {}) },
-    lock
+    lock,
+    calendarSyncEnabled: data.calendarSyncEnabled !== false,
+    calendarAutoSync: data.calendarAutoSync !== false,
+    conflictBufferMinutes: clampSetting(data.conflictBufferMinutes, 0, 120, defaults.conflictBufferMinutes),
+    workingHoursStart: normalizeTime(data.workingHoursStart, defaults.workingHoursStart),
+    workingHoursEnd: normalizeTime(data.workingHoursEnd, defaults.workingHoursEnd),
+    workingHoursDays: normalizeWeekdays(data.workingHoursDays, defaults.workingHoursDays),
+    defaultTaskMinutes: clampSetting(data.defaultTaskMinutes, 5, 480, defaults.defaultTaskMinutes),
+    locationRemindersEnabled: data.locationRemindersEnabled !== false,
+    locationDefaultRadius: clampSetting(data.locationDefaultRadius, 20, 10000, defaults.locationDefaultRadius),
+    locationCooldownMinutes: clampSetting(data.locationCooldownMinutes, 0, 1440, defaults.locationCooldownMinutes),
+    gamificationChallenges: clampSetting(data.gamificationChallenges, 1, 6, defaults.gamificationChallenges),
+    gamificationQuests: clampSetting(data.gamificationQuests, 1, 6, defaults.gamificationQuests),
+    protectionMode: data.protectionMode === 'auto' ? 'auto' : 'manual',
+    protectionMaxDays: clampSetting(data.protectionMaxDays, 1, 14, defaults.protectionMaxDays),
+    protectionWindowDays: clampSetting(data.protectionWindowDays, 2, 7, defaults.protectionWindowDays),
+    protectionMinStreak: clampSetting(data.protectionMinStreak, 1, 60, defaults.protectionMinStreak),
+    protectionCost: clampSetting(data.protectionCost, 1, 5, defaults.protectionCost)
   }
+}
+
+function clampSetting(value, min, max, fallback) {
+  const number = Math.round(Number(value))
+  if (!Number.isFinite(number)) return fallback
+  return Math.min(max, Math.max(min, number))
+}
+
+function normalizeTime(value, fallback) {
+  const match = String(value || '').match(/^(\d{2}):(\d{2})/)
+  if (!match) return fallback
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (hours > 23 || minutes > 59) return fallback
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+function normalizeWeekdays(value, fallback) {
+  if (!Array.isArray(value)) return [...fallback]
+  const days = [...new Set(value.map(Number).filter(day => Number.isInteger(day) && day >= 0 && day <= 6))].sort()
+  return days.length ? days : [...fallback]
 }
 
 export const useSettingsStore = defineStore('settings', {
@@ -159,7 +215,24 @@ export const useSettingsStore = defineStore('settings', {
         dateFormat: this.dateFormat,
         timeFormat: this.timeFormat,
         weekStart: this.weekStart,
+        calendarSyncEnabled: this.calendarSyncEnabled,
+        calendarAutoSync: this.calendarAutoSync,
+        conflictBufferMinutes: this.conflictBufferMinutes,
+        workingHoursStart: this.workingHoursStart,
+        workingHoursEnd: this.workingHoursEnd,
+        workingHoursDays: [...this.workingHoursDays],
+        defaultTaskMinutes: this.defaultTaskMinutes,
+        locationRemindersEnabled: this.locationRemindersEnabled,
+        locationDefaultRadius: this.locationDefaultRadius,
+        locationCooldownMinutes: this.locationCooldownMinutes,
         gamification: this.gamification,
+        gamificationChallenges: this.gamificationChallenges,
+        gamificationQuests: this.gamificationQuests,
+        protectionMode: this.protectionMode,
+        protectionMaxDays: this.protectionMaxDays,
+        protectionWindowDays: this.protectionWindowDays,
+        protectionMinStreak: this.protectionMinStreak,
+        protectionCost: this.protectionCost,
         waterReminderTime: this.waterReminderTime,
         notifications: { ...this.notifications },
         lock: { ...this.lock }

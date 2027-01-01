@@ -6,13 +6,16 @@
       <span class="cal-item__title">{{ item.title }}</span>
       <span class="cal-item__meta">{{ metaLabel }}</span>
     </span>
+    <span v-if="item.external" class="cal-item__external" :title="`From ${item.source_label || 'external calendar'}`" :aria-label="`External calendar: ${item.source_label || 'external'}`">
+      <Globe :size="13" />
+    </span>
     <span v-if="hasConflict" class="cal-item__warn" :title="conflictText"><TriangleAlert :size="15" /></span>
   </button>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-import { TriangleAlert } from 'lucide-vue-next'
+import { Globe, TriangleAlert } from 'lucide-vue-next'
 import { useFormat } from 'src/composables/useFormat'
 
 const props = defineProps({ item: { type: Object, required: true } })
@@ -38,7 +41,7 @@ const timeLabel = computed(() => {
 })
 const metaLabel = computed(() => {
   const item = props.item
-  if (item.item_type === 'task') return `${item.category || 'Personal'} · ${String(item.status || 'pending').replace('_', ' ')}`
+  if (item.item_type === 'task') return `${item.category || 'Personal'} · ${String(item.status || 'pending').replace('_', ' ')}${hasConflict.value ? ' · overlaps' : ''}`
   if (item.item_type === 'milestone') return `Milestone · ${item.source?.goal_title || 'Goal'}`
   if (item.item_type === 'goal-deadline') return 'Goal deadline'
   if (item.item_type === 'reminder') return 'Reminder'
@@ -47,7 +50,10 @@ const metaLabel = computed(() => {
     return count > 1 ? `Journal memory · ${count} photos` : 'Journal memory'
   }
   const location = item.source?.location
-  return location ? `${item.category || 'Personal'} · ${location}` : item.category || 'Personal'
+  const base = location ? `${item.category || 'Personal'} · ${location}` : item.category || 'Personal'
+  const source = item.external ? ` · ${item.source_label || 'External'}` : ''
+  const overlap = hasConflict.value ? ' · overlaps' : ''
+  return `${base}${source}${overlap}`
 })
 const conflictText = computed(() => `Overlaps with ${(props.item.conflicts || []).join(', ')}`)
 </script>
@@ -130,5 +136,12 @@ const conflictText = computed(() => `Overlaps with ${(props.item.conflicts || []
 .cal-item__warn {
   flex-shrink: 0;
   color: var(--warning);
+}
+
+.cal-item__external {
+  flex-shrink: 0;
+  color: var(--clay-strong);
+  display: inline-flex;
+  align-items: center;
 }
 </style>

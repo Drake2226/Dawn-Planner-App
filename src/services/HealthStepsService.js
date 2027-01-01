@@ -2,11 +2,10 @@ import { Capacitor } from '@capacitor/core'
 import { getSetting, setSetting } from 'src/database/repositories/settingsRepository'
 import * as wellnessRepo from 'src/database/repositories/wellnessRepository'
 import { getWellnessGoals } from 'src/services/WellnessService'
-import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { todayISO } from 'src/utils/dates'
 
 // Reads today's steps from the phone: Apple Health (HealthKit) on iPhone and
@@ -122,10 +121,17 @@ async function runSync({ request = false } = {}) {
   const ui = useUiStore(piniaInstance)
   if (steps >= target && beforeSteps < target) {
     ui.notify('Steps goal reached! 👟', 'success', 2800)
-    if (useSettingsStore(piniaInstance).gamification) {
-      await awardXp(XP_REWARDS.STEPS_GOAL)
-      await evaluateAchievements()
+  }
+  if (useSettingsStore(piniaInstance).gamification) {
+    const input = {
+      activityType: 'steps_goal_reached',
+      sourceType: 'wellness',
+      sourceId: `steps:${date}`,
+      title: `Steps goal reached · ${date}`
     }
+    if (steps >= target) await trackActivity(input)
+    else await revokeActivity(input)
+    await evaluateAchievements()
   }
   ui.bump()
   return { ok: true, steps, changed: true }

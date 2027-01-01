@@ -61,6 +61,17 @@ export function computeHabitStats(habit, logs = [], options = {}) {
   const today = options.today || todayISO()
   const weekStartDay = Number(options.weekStart ?? 1)
   const done = completedDates(logs)
+  // Protected days act as an overlay only for streak calculations; totals,
+  // weekly rates and completion flags still reflect real records.
+  const rawProtected = options.protectedDates
+    || (options.protectedDatesByHabit && habit?.id !== undefined ? options.protectedDatesByHabit[habit.id] : [])
+    || []
+  const protectedDates = new Set(
+    (Array.isArray(rawProtected) ? rawProtected : [])
+      .map(value => String(value || '').slice(0, 10))
+      .filter(isValidISO)
+  )
+  const streakDone = protectedDates.size ? new Set([...done, ...protectedDates]) : done
   const type = habitFrequency(habit)
   const startDate = isValidISO(habit?.start_date) ? habit.start_date : today
   const targetFrequency = Math.max(1, Number(habit?.target_frequency) || 1)
@@ -102,8 +113,11 @@ export function computeHabitStats(habit, logs = [], options = {}) {
       const weekBegin = cursor < startDate ? startDate : cursor
       const weekFinish = addDays(cursor, 6)
       const count = countCompletedInRange(done, weekBegin, weekFinish)
+      const streakCount = protectedDates.size
+        ? countCompletedInRange(streakDone, weekBegin, weekFinish)
+        : count
       const isCurrent = cursor === currentWeek
-      const met = count >= targetFrequency
+      const met = streakCount >= targetFrequency
       weeks.push({ cursor, count, met, isCurrent })
       cursor = addDays(cursor, 7)
       guard += 1
@@ -190,7 +204,7 @@ export function computeHabitStats(habit, logs = [], options = {}) {
   let guard = 0
   while (cursor >= startDate && guard < 4000) {
     if (isHabitScheduledOn(habit, cursor)) {
-      if (done.has(cursor)) {
+      if (streakDone.has(cursor)) {
         currentStreak += 1
       } else if (cursor !== today) {
         break
@@ -204,7 +218,7 @@ export function computeHabitStats(habit, logs = [], options = {}) {
   let running = 0
   for (let date = startDate; date <= today; date = addDays(date, 1)) {
     if (!isHabitScheduledOn(habit, date)) continue
-    if (done.has(date)) {
+    if (streakDone.has(date)) {
       running += 1
       if (running > longestStreak) longestStreak = running
     } else {

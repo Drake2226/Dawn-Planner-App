@@ -3,6 +3,7 @@ import * as goalRepo from 'src/database/repositories/goalRepository'
 import * as lifeAreaRepo from 'src/database/repositories/lifeAreaRepository'
 import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
+import { revokeActivity, trackActivity } from 'src/services/GamificationService'
 import {
   VISION_ITEM_TYPES,
   VISION_SIZES,
@@ -174,6 +175,18 @@ export async function duplicateBoard(id) {
 export async function deleteBoard(id) {
   const board = await visionRepo.getBoard(id)
   if (!board) return
+  try {
+    const items = await visionRepo.listBoardItems(id)
+    for (const item of items || []) {
+      await revokeActivity({
+        activityType: 'vision_board_item_added',
+        sourceType: 'vision_item',
+        sourceId: item.id
+      })
+    }
+  } catch {
+    // Best-effort activity cleanup.
+  }
   await visionRepo.deleteBoard(id)
   uiRef().notify('Vision board deleted', 'info')
   uiRef().bump()
@@ -231,6 +244,12 @@ export async function saveBoardItem(form = {}, { id = null } = {}) {
     itemId = id
   } else {
     itemId = await visionRepo.createBoardItem(payload)
+    await trackActivity({
+      activityType: 'vision_board_item_added',
+      sourceType: 'vision_item',
+      sourceId: itemId,
+      title: `Vision board: ${payload.title || itemType}`
+    })
   }
   uiRef().notify(existing ? 'Board item updated' : 'Added to vision board')
   uiRef().bump()
@@ -256,6 +275,11 @@ export async function deleteBoardItem(id) {
   const existing = await visionRepo.getBoardItem(id)
   if (!existing) return
   await visionRepo.deleteBoardItem(id)
+  await revokeActivity({
+    activityType: 'vision_board_item_added',
+    sourceType: 'vision_item',
+    sourceId: id
+  })
   uiRef().notify('Item removed', 'info')
   uiRef().bump()
 }

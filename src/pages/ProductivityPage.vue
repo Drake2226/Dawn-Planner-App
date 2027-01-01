@@ -368,9 +368,23 @@
       </div>
       <template #footer>
         <button type="button" class="btn btn-ghost" @click="blockSheetOpen = false">Cancel</button>
-        <button type="button" class="btn btn-primary" @click="addBlock">Add block</button>
+        <button type="button" class="btn btn-primary" :disabled="blockSaving" @click="addBlock">
+          <LoaderCircle v-if="blockSaving" :size="16" class="spin" />
+          Add block
+        </button>
       </template>
     </ClaySheet>
+
+    <ConflictWarningDialog
+      v-model="blockConflictOpen"
+      :conflicts="blockConflicts"
+      :candidate="blockCandidate"
+      :busy="blockSaving"
+      context="time block"
+      @save-anyway="saveBlockAnyway"
+      @adjust="blockConflictOpen = false"
+      @apply-slot="applyBlockSlot"
+    />
 
     <!-- QUICK TASK SHEET -->
     <ClaySheet v-model="quickTaskOpen" title="Quick task" subtitle="Describe it naturally — we'll turn it into a structured task.">
@@ -444,7 +458,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import {
   Timer, Grid3x3, Columns3, CalendarClock, BarChart3, ChevronRight, ChevronDown, Wand2, Plus,
-  SlidersHorizontal, Trash2, Check
+  SlidersHorizontal, Trash2, Check, LoaderCircle
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -459,6 +473,8 @@ import * as FocusService from 'src/services/FocusService'
 import * as PriorityMatrixService from 'src/services/PriorityMatrixService'
 import * as KanbanService from 'src/services/KanbanService'
 import * as TimeBlockService from 'src/services/TimeBlockService'
+import ConflictWarningDialog from 'src/components/calendar/ConflictWarningDialog.vue'
+import { acknowledgeConflicts } from 'src/services/ConflictService'
 import * as NLService from 'src/services/NaturalLanguageTaskService'
 import { listAllTasks } from 'src/database/repositories/taskRepository'
 import { todayISO } from 'src/utils/dates'
@@ -615,12 +631,18 @@ const todayBlocks = ref([])
 const blockSheetOpen = ref(false)
 const blockFormError = ref('')
 const blockConflictMsg = ref('')
+const blockConflictOpen = ref(false)
+const blockConflicts = ref([])
+const blockCandidate = ref(null)
+const blockSaving = ref(false)
 async function loadTodayBlocks() {
   todayBlocks.value = await TimeBlockService.getDailyBlocks(today)
 }
 function openBlockSheet() {
   blockFormError.value = ''
   blockConflictMsg.value = ''
+  blockConflictOpen.value = false
+  blockConflicts.value = []
   blockSheetOpen.value = true
 }
 async function addBlock() {
@@ -634,22 +656,59 @@ async function addBlock() {
     return
   }
   blockConflictMsg.value = ''
-  const conflicts = await TimeBlockService.detectBlockConflicts(
-    { type: 'block', start_at: blockForm.value.start_at, end_at: blockForm.value.end_at },
-    today, today
-  )
-  if (conflicts.length) {
-    blockConflictMsg.value = `Overlaps ${conflicts.map(c => c.item.title).join(', ')} (${conflicts[0].overlapMinutes} min). The block was still added.`
-  }
-  await TimeBlockService.createBlock({
+  const candidate = {
+    item_type: 'time_block',
     title: blockForm.value.title || 'Time block',
     start_at: blockForm.value.start_at,
     end_at: blockForm.value.end_at,
-    task_id: blockForm.value.task_id || null
-  })
-  blockForm.value = { title: '', start_at: '', end_at: '', task_id: '' }
-  blockSheetOpen.value = false
-  await loadTodayBlocks()
+    all_day: 0,
+    status: 'planned'
+  }
+  const conflicts = await TimeBlockService.previewBlockConflicts(blockForm.value)
+  if (conflicts.length) {
+    blockConflicts.value = conflicts
+    blockCandidate.value = candidate
+    blockConflictOpen.value = true
+    return
+  }
+  await performAddBlock(false)
+}
+async function performAddBlock(saveAnyway = false) {
+  if (blockSaving.value) return
+  blockSaving.value = true
+  try {
+    const created = await TimeBlockService.createBlock({
+      title: blockForm.value.title || 'Time block',
+      start_at: blockForm.value.start_at,
+      end_at: blockForm.value.end_at,
+      task_id: blockForm.value.task_id || null
+    })
+    if (saveAnyway && blockConflicts.value.length) {
+      blockConflictMsg.value = `Saved anyway. Overlaps: ${blockConflicts.value.map(c => c.secondary_title).filter(Boolean).slice(0, 3).join(', ')}.`
+      const fresh = created?.id
+        ? await TimeBlockService.previewBlockConflicts({ ...blockForm.value, id: created.id }, created.id).catch(() => [])
+        : []
+      await acknowledgeConflicts(fresh.length ? fresh : blockConflicts.value, { note: 'Saved time block anyway' }).catch(() => {})
+    }
+    blockConflictOpen.value = false
+    blockConflicts.value = []
+    blockForm.value = { title: '', start_at: '', end_at: '', task_id: '' }
+    blockSheetOpen.value = false
+    await loadTodayBlocks()
+  } catch (error) {
+    blockFormError.value = error?.message || 'The time block could not be saved.'
+  } finally {
+    blockSaving.value = false
+  }
+}
+function saveBlockAnyway() {
+  performAddBlock(true)
+}
+async function applyBlockSlot(slot) {
+  blockConflictOpen.value = false
+  blockForm.value.start_at = slot.start_at
+  blockForm.value.end_at = slot.end_at
+  await addBlock()
 }
 async function removeBlock(id) { await TimeBlockService.deleteBlock(id); await loadTodayBlocks() }
 

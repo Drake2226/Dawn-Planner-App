@@ -3,6 +3,7 @@ import * as goalRepo from 'src/database/repositories/goalRepository'
 import * as roadmapRepo from 'src/database/repositories/roadmapRepository'
 import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
+import { evaluateAchievements, trackActivity } from 'src/services/GamificationService'
 import { isValidISO, todayISO } from 'src/utils/dates'
 import { CLAY_COLORS } from 'src/utils/constants'
 import {
@@ -105,12 +106,19 @@ export async function saveAssessment(areaId, rating, note = '', assessedAt = tod
   const cleanRating = normalizeRating(rating)
   if (cleanRating === null) throw new Error('Choose a rating from 1 to 10.')
   if (!isValidISO(assessedAt)) throw new Error('Choose a valid assessment date.')
-  await lifeAreaRepo.createAssessment({
+  const assessmentId = await lifeAreaRepo.createAssessment({
     life_area_id: areaId,
     rating: cleanRating,
     note: String(note || '').trim().slice(0, 600),
     assessed_at: assessedAt
   })
+  await trackActivity({
+    activityType: 'life_area_assessed',
+    sourceType: 'life_area_assessment',
+    sourceId: assessmentId,
+    title: `Life area: ${area.name}`
+  })
+  await evaluateAchievements()
   uiRef().notify('Assessment saved')
   uiRef().bump()
 }

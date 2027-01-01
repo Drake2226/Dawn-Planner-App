@@ -3,12 +3,21 @@ import { getSetting, setSetting } from 'src/database/repositories/settingsReposi
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { clamp } from 'src/utils/format'
 import { WATER_CUP_ML } from 'src/utils/constants'
 import { stepsToKm } from 'src/utils/steps'
 import { addDays, datesInRange, isValidISO, sleepDurationMinutes, todayISO } from 'src/utils/dates'
-import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
+
+function syncWellnessActivity({ type, date, met, title }) {
+  const input = {
+    activityType: type,
+    sourceType: 'wellness',
+    sourceId: `${type === 'water_goal_reached' ? 'water' : type === 'steps_goal_reached' ? 'steps' : type === 'meditation_logged' ? 'meditation' : 'breathing'}:${date}`,
+    title
+  }
+  return met ? trackActivity(input) : revokeActivity(input)
+}
 
 export const WELLNESS_GOALS_KEY = 'wellness_goals'
 
@@ -90,10 +99,15 @@ export async function addWaterCup(date = todayISO()) {
   await wellnessRepo.addWaterLog(date, WATER_CUP_ML)
   const afterCount = before.length + 1
 
-  if (afterCount >= target && before.length < target) {
-    uiRef().notify('Water goal reached! 💧', 'success', 2800)
+  if (afterCount >= target) {
+    if (before.length < target) uiRef().notify('Water goal reached! 💧', 'success', 2800)
     if (settingsRef().gamification) {
-      await awardXp(XP_REWARDS.WATER_GOAL)
+      await syncWellnessActivity({
+        type: 'water_goal_reached',
+        date,
+        met: true,
+        title: `Water goal reached · ${date}`
+      })
       await evaluateAchievements()
     }
   }
@@ -105,6 +119,18 @@ export async function removeLastWaterCup(date = todayISO()) {
   const logs = await wellnessRepo.getWaterLogsForDate(date)
   if (logs.length) {
     await wellnessRepo.removeWaterLog(logs[logs.length - 1].id)
+    const remaining = logs.length - 1
+    const goals = await getWellnessGoals()
+    const log = await wellnessRepo.ensureWellnessLog(date, goals)
+    const target = Number(log.water_goal) || goals.water_goal
+    if (remaining < target) {
+      await syncWellnessActivity({
+        type: 'water_goal_reached',
+        date,
+        met: false,
+        title: `Water goal reached · ${date}`
+      })
+    }
     uiRef().bump()
   }
   return Math.max(0, logs.length - 1)
@@ -122,10 +148,15 @@ export async function saveSteps(total, date = todayISO()) {
 
   if (steps >= target && beforeSteps < target) {
     uiRef().notify('Steps goal reached! 👟', 'success', 2800)
-    if (settingsRef().gamification) {
-      await awardXp(XP_REWARDS.STEPS_GOAL)
-      await evaluateAchievements()
-    }
+  }
+  if (settingsRef().gamification) {
+    await syncWellnessActivity({
+      type: 'steps_goal_reached',
+      date,
+      met: steps >= target,
+      title: `Steps goal reached · ${date}`
+    })
+    await evaluateAchievements()
   }
   uiRef().bump()
   return { steps, stepsKm: stepsToKm(steps) }
@@ -134,6 +165,12 @@ export async function saveSteps(total, date = todayISO()) {
 export async function clearSteps(date = todayISO()) {
   if (!isValidISO(date)) throw new Error('Invalid wellness date.')
   await wellnessRepo.upsertStepLog(date, 0)
+  await syncWellnessActivity({
+    type: 'steps_goal_reached',
+    date,
+    met: false,
+    title: `Steps goal reached · ${date}`
+  })
   uiRef().bump()
   return 0
 }
@@ -170,7 +207,12 @@ export async function logMeditation(minutes, date = todayISO()) {
     meditation_minutes: (Number(log.meditation_minutes) || 0) + duration
   })
   if (settingsRef().gamification) {
-    await awardXp(XP_REWARDS.MEDITATION)
+    await syncWellnessActivity({
+      type: 'meditation_logged',
+      date,
+      met: true,
+      title: `Meditation · ${date}`
+    })
     await evaluateAchievements()
   }
   uiRef().notify(`Meditation session saved · ${duration} min`, 'success')
@@ -178,6 +220,7 @@ export async function logMeditation(minutes, date = todayISO()) {
 }
 
 export async function logBreathingSession(date = todayISO()) {
+  if (!isValidISO(date)) throw new Error('Invalid wellness date.')
   const goals = await getWellnessGoals()
   await wellnessRepo.ensureWellnessLog(date, goals)
   const log = await wellnessRepo.getWellnessLog(date)
@@ -185,7 +228,12 @@ export async function logBreathingSession(date = todayISO()) {
     breathing_sessions: (Number(log.breathing_sessions) || 0) + 1
   })
   if (settingsRef().gamification) {
-    await awardXp(XP_REWARDS.BREATHING)
+    await syncWellnessActivity({
+      type: 'breathing_logged',
+      date,
+      met: true,
+      title: `Breathing session · ${date}`
+    })
     await evaluateAchievements()
   }
   uiRef().notify('Breathing session complete. Nice and calm.', 'success')

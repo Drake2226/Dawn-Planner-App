@@ -2,6 +2,12 @@
   <q-page class="page page--with-fab">
     <PageHeader title="Calendar" subtitle="Events, tasks and reminders together.">
       <template #actions>
+        <button type="button" class="icon-btn" aria-label="Calendar settings" @click="router.push({ name: 'calendar-settings' })">
+          <Settings :size="19" />
+        </button>
+        <button type="button" class="icon-btn" aria-label="Scheduling conflicts" @click="router.push({ name: 'calendar-conflicts' })">
+          <TriangleAlert :size="19" />
+        </button>
         <button type="button" class="icon-btn icon-btn--primary" aria-label="Add event" @click="openNewEvent()">
           <Plus :size="21" />
         </button>
@@ -51,9 +57,29 @@
       </button>
     </div>
 
-    <div v-if="conflictCount" class="conflict-banner">
+    <div v-if="externalCalendars.length" class="chip-row wrap calendar-source-chips" role="group" aria-label="Filter by connected calendar">
+      <button
+        v-for="calendar in externalCalendars"
+        :key="calendar.id"
+        type="button"
+        class="chip"
+        :class="{ 'chip--active': filters.calendars.includes(Number(calendar.id)) }"
+        :aria-pressed="filters.calendars.includes(Number(calendar.id))"
+        @click="toggleCalendarFilter(calendar.id)"
+      >
+        <span class="calendar-chip-dot" :style="{ background: calendar.color || '#C9E1FA' }"></span>
+        {{ calendar.name }}
+      </button>
+    </div>
+
+    <div v-if="conflictCount || conflictStore.unresolvedCount" class="conflict-banner">
       <TriangleAlert :size="16" />
-      <span>{{ conflictCount }} overlapping {{ conflictCount === 1 ? 'event' : 'events' }} in this view.</span>
+      <span class="grow">
+        <template v-if="conflictCount">{{ conflictCount }} overlapping {{ conflictCount === 1 ? 'item' : 'items' }} in this view.</template>
+        <template v-if="conflictCount && conflictStore.unresolvedCount"> · </template>
+        <template v-if="conflictStore.unresolvedCount">{{ conflictStore.unresolvedCount }} unresolved conflict{{ conflictStore.unresolvedCount === 1 ? '' : 's' }}.</template>
+      </span>
+      <button type="button" class="text-link tiny" @click="router.push({ name: 'calendar-conflicts' })">Review</button>
     </div>
 
     <div v-if="loading" class="page-loading">
@@ -226,6 +252,25 @@
           <button type="button" class="switch" role="switch" :aria-checked="filters.growth" aria-label="Show growth items" @click="filters.growth = !filters.growth"></button>
         </div>
       </div>
+      <template v-if="externalCalendars.length">
+        <p class="field-label" style="margin: 14px 0 8px">Connected calendars</p>
+        <div class="stack-sm">
+          <div v-for="calendar in externalCalendars" :key="calendar.id" class="switch-row" style="padding: 6px 0">
+            <div class="switch-copy">
+              <span class="switch-title">{{ calendar.name }}</span>
+              <span class="tiny">{{ providerLabel(calendar.account_provider) }} · {{ calendar.visible ? 'Visible in calendar' : 'Hidden' }}</span>
+            </div>
+            <button
+              type="button"
+              class="switch"
+              role="switch"
+              :aria-checked="Boolean(calendar.visible)"
+              :aria-label="`Show ${calendar.name}`"
+              @click="setCalendarVisible(calendar, !calendar.visible)"
+            ></button>
+          </div>
+        </div>
+      </template>
       <p class="field-label" style="margin: 14px 0 8px">Categories</p>
       <div class="chip-row wrap" role="group" aria-label="Filter by category">
         <button type="button" class="chip" :class="{ 'chip--active': !filters.categories.length }" :aria-pressed="!filters.categories.length" @click="filters.categories = []">All categories</button>
@@ -257,8 +302,9 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  Plus, ChevronLeft, ChevronRight, CalendarDays, ListTodo, Bell, SlidersHorizontal, TriangleAlert, Images, Target
+  Plus, ChevronLeft, ChevronRight, CalendarDays, ListTodo, Bell, SlidersHorizontal, TriangleAlert, Images, Target, Settings
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -270,6 +316,8 @@ import EventEditorSheet from 'src/components/EventEditorSheet.vue'
 import TaskEditorSheet from 'src/components/TaskEditorSheet.vue'
 import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
+import { useCalendarIntegrationStore } from 'src/stores/calendarIntegration'
+import { useCalendarConflictsStore } from 'src/stores/calendarConflicts'
 import { useFormat } from 'src/composables/useFormat'
 import { WEEKDAYS_LONG, WEEKDAYS_SHORT } from 'src/utils/constants'
 import { addDays, addMonths, buildMonthGrid, formatLongDate, formatRelativeDay as relativeDay, isValidISO, monthKey, startOfWeek, todayISO } from 'src/utils/dates'
@@ -279,8 +327,11 @@ import { getTaskWithSubtasks } from 'src/services/TaskService'
 import { listAllEvents } from 'src/database/repositories/eventRepository'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 
+const router = useRouter()
 const ui = useUiStore()
 const settings = useSettingsStore()
+const integration = useCalendarIntegrationStore()
+const conflictStore = useCalendarConflictsStore()
 const { date, time } = useFormat()
 
 const viewOptions = [
@@ -294,7 +345,8 @@ const today = ref(todayISO())
 const viewMode = ref('month')
 const anchorDate = ref(today.value)
 const selectedDate = ref(today.value)
-const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, wellness: true, growth: true, categories: [] })
+const filters = reactive({ events: true, tasks: true, reminders: true, memories: true, wellness: true, growth: true, categories: [], calendars: [] })
+const externalCalendars = computed(() => integration.calendars || [])
 const items = ref([])
 const loading = ref(true)
 const categories = ref([])
@@ -425,6 +477,15 @@ async function loadItems() {
   try {
     today.value = todayISO()
     const { start, end } = range.value
+    if (!integration.lastLoadedAt) {
+      try {
+        await integration.refresh()
+      } catch {
+        // External calendar metadata is optional; local items still load.
+      }
+    }
+    const visibleCalendarIds = new Set(integration.visibleCalendarIds)
+    const selectedCalendars = (filters.calendars || []).map(Number)
     const rows = await getCalendarItems(start, end, {
       events: filters.events,
       tasks: filters.tasks,
@@ -434,7 +495,13 @@ async function loadItems() {
       growth: filters.growth,
       categories: filters.categories
     })
-    items.value = rows
+    items.value = rows.filter(item => {
+      if (item.item_type !== 'event' || !item.external) return true
+      const calendarId = Number(item.external_calendar_id)
+      if (!visibleCalendarIds.has(calendarId)) return false
+      if (selectedCalendars.length && !selectedCalendars.includes(calendarId)) return false
+      return true
+    })
   } catch (err) {
     console.error('[Dawn Planner] Calendar failed to load:', err)
     ui.notify(err?.message || 'Calendar items could not be loaded.', 'error')
@@ -500,6 +567,31 @@ function resetFilters() {
   filters.wellness = true
   filters.growth = true
   filters.categories = []
+  filters.calendars = []
+}
+
+function providerLabel(provider) {
+  if (provider === 'google') return 'Google Calendar'
+  if (provider === 'microsoft') return 'Outlook Calendar'
+  if (provider === 'apple') return 'Apple Calendar feed'
+  if (provider === 'ics') return 'ICS calendar'
+  return provider || 'External calendar'
+}
+
+function toggleCalendarFilter(calendarId) {
+  const id = Number(calendarId)
+  filters.calendars = filters.calendars.includes(id)
+    ? filters.calendars.filter(value => value !== id)
+    : [...filters.calendars, id]
+}
+
+async function setCalendarVisible(calendar, visible) {
+  try {
+    await integration.setCalendarVisibility(calendar.id, visible)
+    ui.notify(`${calendar.name} ${visible ? 'shown' : 'hidden'}`, 'info', 2200)
+  } catch (error) {
+    ui.notify(error?.message || 'Calendar visibility could not be changed.', 'error')
+  }
 }
 
 function openNewEvent(date = null) {
@@ -557,14 +649,22 @@ async function openItem(item) {
 
 async function onEventSaved(result) {
   if (result?.conflicts?.length) {
-    ui.notify(`Event saved. It overlaps with ${result.conflicts.map(item => item.title).join(', ')}.`, 'warning', 3600)
+    const names = [...new Set(result.conflicts.map(item => item.secondary_title || item.primary_title).filter(Boolean))]
+    ui.notify(`Event saved anyway. Overlaps: ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}.`, 'warning', 4200)
   }
   eventEditorOpen.value = false
+  conflictStore.refresh().catch(() => {})
 }
 
 onMounted(async () => {
   today.value = todayISO()
   await loadCategories()
+  try {
+    await integration.refresh()
+  } catch {
+    // Local calendar still works if integration metadata fails to load.
+  }
+  conflictStore.refresh().catch(() => {})
   await loadItems()
 })
 
@@ -572,6 +672,7 @@ watch([viewMode, anchorDate, selectedDate, filters], () => loadItems(), { deep: 
 watch(() => settings.weekStart, () => loadItems())
 watch(() => ui.tick, () => {
   today.value = todayISO()
+  conflictStore.refresh().catch(() => {})
   loadItems()
 })
 
@@ -584,6 +685,18 @@ onBeforeUnmount(() => {})
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.calendar-source-chips {
+  margin-bottom: 10px;
+}
+
+.calendar-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
 .cal-period-label {

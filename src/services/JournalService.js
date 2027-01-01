@@ -3,10 +3,9 @@ import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { useMoodStore } from 'src/services/MoodSettingsService'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { isValidISO, todayISO } from 'src/utils/dates'
 import { sanitizeRichHtml } from 'src/utils/html'
-import { awardXp, evaluateAchievements, incrementProgress } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { deleteJournalFile } from 'src/services/JournalStorage'
 
 export const JOURNAL_ENTRY_TYPES = ['text', 'voice', 'photo', 'guided', 'gratitude']
@@ -108,10 +107,25 @@ export async function saveJournalEntry(form, { id = null, silent = false } = {})
     await journalRepo.upsertMood(mood, '', entryDate, intensity)
   }
 
-  if (!existing && settingsRef().gamification) {
-    await incrementProgress('journals_written')
-    await awardXp(XP_REWARDS.JOURNAL)
-    await evaluateAchievements()
+  if (settingsRef().gamification) {
+    // Gratitude entries are rewarded once by GratitudeService.
+    if (!existing && entryType !== 'gratitude') {
+      await trackActivity({
+        activityType: 'journal_entry_saved',
+        sourceType: 'journal',
+        sourceId: entryId,
+        title: `Journal: ${payload.title}`
+      })
+    }
+    if (mood) {
+      await trackActivity({
+        activityType: 'mood_logged',
+        sourceType: 'mood',
+        sourceId: entryDate,
+        title: `Mood check-in · ${entryDate}`
+      })
+    }
+    if (!existing) await evaluateAchievements()
   }
 
   if (!silent) {
@@ -129,7 +143,15 @@ export async function deleteJournalEntryById(id) {
       await deleteJournalFile(attachment.thumb_path)
     }
   }
+  const entry = await journalRepo.getJournalEntry(id)
   await journalRepo.deleteJournalEntry(id)
+  if (entry && entry.entry_type !== 'gratitude') {
+    await revokeActivity({
+      activityType: 'journal_entry_saved',
+      sourceType: 'journal',
+      sourceId: id
+    })
+  }
   uiRef().notify('Journal entry deleted', 'info')
   uiRef().bump()
 }
@@ -144,6 +166,15 @@ export async function saveMood(mood, note = '', date = todayISO(), intensity = n
   if (!mood || (validMoods.size && !validMoods.has(mood))) throw new Error('Choose a mood first.')
   if (!isValidISO(date)) throw new Error('Invalid mood date.')
   const saved = await journalRepo.upsertMood(mood, String(note || '').trim().slice(0, 500), date, normalizeMoodIntensity(intensity))
+  if (settingsRef().gamification) {
+    await trackActivity({
+      activityType: 'mood_logged',
+      sourceType: 'mood',
+      sourceId: date,
+      title: `Mood: ${mood} · ${date}`
+    })
+    await evaluateAchievements()
+  }
   uiRef().notify('Mood saved')
   uiRef().bump()
   return saved
@@ -151,5 +182,10 @@ export async function saveMood(mood, note = '', date = todayISO(), intensity = n
 
 export async function removeMood(date = todayISO()) {
   await journalRepo.deleteMoodByDate(date)
+  await revokeActivity({
+    activityType: 'mood_logged',
+    sourceType: 'mood',
+    sourceId: date
+  })
   uiRef().bump()
 }

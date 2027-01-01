@@ -6,6 +6,7 @@ import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
 import { saveGoal, setGoalStatus } from 'src/services/GoalService'
 import { syncReviewScheduleReminder } from 'src/services/GrowthReminderService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { todayISO } from 'src/utils/dates'
 import {
   GOAL_PRIORITIES,
@@ -118,6 +119,13 @@ export async function completeReview(reviewId, answers = []) {
     completed_at: new Date().toISOString()
   })
   await syncReviewScheduleReminder()
+  await trackActivity({
+    activityType: 'goal_review_completed',
+    sourceType: 'goal_review',
+    sourceId: reviewId,
+    title: `Review: ${review.title || 'Goal review'}`
+  })
+  await evaluateAchievements()
   uiRef().notify('Goal review completed')
   uiRef().bump()
   return reviewId
@@ -127,6 +135,11 @@ export async function deleteReview(reviewId) {
   const review = await reviewRepo.getReview(reviewId)
   if (!review) return
   await reviewRepo.deleteReview(reviewId)
+  await revokeActivity({
+    activityType: 'goal_review_completed',
+    sourceType: 'goal_review',
+    sourceId: reviewId
+  })
   await syncReviewScheduleReminder()
   uiRef().notify('Review deleted', 'info')
   uiRef().bump()

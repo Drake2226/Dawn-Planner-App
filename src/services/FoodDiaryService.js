@@ -3,6 +3,7 @@ import * as mealRepo from 'src/database/repositories/mealPlanRepository'
 import { runExclusive } from 'src/database/connection'
 import { getSetting, setSetting } from 'src/database/repositories/settingsRepository'
 import { cancelRecord } from 'src/services/NotificationService'
+import { revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { uiRef } from 'src/services/wellnessShared'
 import { addDays, currentTimeHHMM, isValidISO, parseLocalDateTime, todayISO } from 'src/utils/dates'
 import {
@@ -104,6 +105,14 @@ export async function saveDiaryEntry(form, { id = null } = {}) {
   let entryId = id
   if (existing) await foodRepo.updateDiaryEntry(id, payload)
   else entryId = await foodRepo.createDiaryEntry(payload)
+  if (!existing) {
+    await trackActivity({
+      activityType: 'meal_logged',
+      sourceType: 'food_diary',
+      sourceId: entryId,
+      title: `Meal: ${payload.food_name}`
+    })
+  }
   uiRef().notify(existing ? 'Entry updated' : 'Food logged')
   uiRef().bump()
   return entryId
@@ -111,6 +120,11 @@ export async function saveDiaryEntry(form, { id = null } = {}) {
 
 export async function deleteDiaryEntry(id) {
   await foodRepo.deleteDiaryEntry(id)
+  await revokeActivity({
+    activityType: 'meal_logged',
+    sourceType: 'food_diary',
+    sourceId: id
+  })
   uiRef().notify('Food entry deleted', 'info')
   uiRef().bump()
 }
@@ -221,6 +235,14 @@ export async function consumePlannedMeal(mealPlanId, { adjustments = [], consume
     }
     await mealRepo.setMealPlanStatus(plan.id, 'consumed', new Date().toISOString())
     await cancelRecord('meal', plan.id)
+    for (const entry of created) {
+      await trackActivity({
+        activityType: 'meal_logged',
+        sourceType: 'food_diary',
+        sourceId: entry.id,
+        title: `Meal: ${entry.food_name}`
+      })
+    }
     uiRef().notify('Meal recorded in Food Diary')
     uiRef().bump()
     return { entries: created, already: false, planId: plan.id }

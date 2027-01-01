@@ -121,8 +121,14 @@ function scheduleWebTimer(id, title, body, when, repeatRule = 'none') {
   return true
 }
 
-function nativeNotification(id, title, body, when, repeatRule) {
-  const base = { id, title, body, extra: { source: 'dawn-planner' } }
+function nativeNotification(id, title, body, when, repeatRule, actionTypeId = null) {
+  const base = {
+    id,
+    title,
+    body,
+    extra: { source: 'dawn-planner' },
+    ...(actionTypeId ? { actionTypeId } : {})
+  }
   if (repeatRule === 'daily') {
     return {
       ...base,
@@ -146,11 +152,11 @@ function nativeNotification(id, title, body, when, repeatRule) {
   return { ...base, schedule: { at: when, allowWhileIdle: true } }
 }
 
-async function scheduleOnDevice(id, title, body, when, repeatRule) {
+async function scheduleOnDevice(id, title, body, when, repeatRule, actionTypeId = null) {
   if (isNative()) {
     try {
       await LocalNotifications.schedule({
-        notifications: [nativeNotification(id, title, body, when, repeatRule)]
+        notifications: [nativeNotification(id, title, body, when, repeatRule, actionTypeId)]
       })
       return true
     } catch (firstError) {
@@ -194,7 +200,7 @@ async function cancelRows(rows) {
 }
 
 // Removes any existing reminder for the same record, then schedules a new one.
-export async function scheduleNotification({ module, recordId = null, title, body = '', at, repeatRule = 'none', requestPermission = true }) {
+export async function scheduleNotification({ module, recordId = null, title, body = '', at, repeatRule = 'none', requestPermission = true, actionTypeId = null }) {
   await cancelRecord(module, recordId)
 
   const when = at instanceof Date ? at : parseLocalDateTime(at)
@@ -221,7 +227,7 @@ export async function scheduleNotification({ module, recordId = null, title, bod
     module, record_id: recordId, title, body, schedule_at: scheduleAt,
     notification_id: notificationId, enabled: 1, repeat_rule: repeatRule
   })
-  const scheduled = await scheduleOnDevice(notificationId, title, body, when, repeatRule)
+  const scheduled = await scheduleOnDevice(notificationId, title, body, when, repeatRule, actionTypeId)
   if (!scheduled) {
     await repo.updateNotificationRecord(rowId, { enabled: 0, notification_id: notificationId })
   }
@@ -326,4 +332,89 @@ export async function testNotification() {
   const id = await allocateId()
   const at = new Date(Date.now() + 4000)
   return scheduleOnDevice(id, 'Dawn Planner reminders are on ✨', 'This is a test reminder from your device.', at, 'none')
+}
+
+let actionTypesRegistered = false
+
+export const LOCATION_ACTION_TYPE = 'DAWN_LOCATION_REMINDER'
+
+// Registers notification action buttons (Open, Complete, Snooze, Dismiss) on
+// native platforms. Web notifications simply open the reminder when clicked.
+export async function ensureNotificationActionTypes() {
+  if (!isNative()) return false
+  if (actionTypesRegistered) return true
+  try {
+    await LocalNotifications.registerActionTypes({
+      types: [
+        {
+          id: LOCATION_ACTION_TYPE,
+          actions: [
+            { id: 'open', title: 'Open' },
+            { id: 'complete', title: 'Complete' },
+            { id: 'snooze', title: 'Snooze' },
+            { id: 'dismiss', title: 'Dismiss', destructive: true }
+          ]
+        }
+      ]
+    })
+    actionTypesRegistered = true
+    return true
+  } catch (error) {
+    console.warn('[Dawn Planner] Notification actions unavailable:', error)
+    return false
+  }
+}
+
+// Sends an immediate local/system notification (used for geofence triggers and
+// calendar conflict alerts). Returns { delivered, id, reason? }.
+export async function sendImmediateNotification({
+  title,
+  body = '',
+  extra = {},
+  actionTypeId = null,
+  requestPermission = true
+}) {
+  const permitted = await checkNotificationPermission(requestPermission)
+  if (!permitted) return { delivered: false, id: null, reason: 'permission' }
+  const id = await allocateId()
+  const normalizedExtra = { source: 'dawn-planner', ...extra }
+  if (isNative()) {
+    try {
+      if (actionTypeId) await ensureNotificationActionTypes()
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id,
+            title,
+            body,
+            extra: normalizedExtra,
+            ...(actionTypeId ? { actionTypeId } : {}),
+            schedule: { at: new Date(Date.now() + 500), allowWhileIdle: true }
+          }
+        ]
+      })
+      return { delivered: true, id }
+    } catch (error) {
+      console.warn('[Dawn Planner] Immediate notification failed:', error)
+      return { delivered: false, id, reason: 'schedule_failed' }
+    }
+  }
+  showWebNotification(title, body)
+  return { delivered: true, id, web: true }
+}
+
+// Subscribes to native notification action taps. Returns a listener handle
+// with remove(), or null on web/unsupported platforms.
+export async function registerNotificationActionListener(handler) {
+  if (!isNative() || typeof handler !== 'function') return null
+  try {
+    return await LocalNotifications.addListener('localNotificationActionPerformed', event => {
+      Promise.resolve(handler(event)).catch(error => {
+        console.warn('[Dawn Planner] Notification action failed:', error)
+      })
+    })
+  } catch (error) {
+    console.warn('[Dawn Planner] Notification action listener unavailable:', error)
+    return null
+  }
 }

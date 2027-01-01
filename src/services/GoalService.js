@@ -2,11 +2,10 @@ import * as goalRepo from 'src/database/repositories/goalRepository'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { clamp } from 'src/utils/format'
 import { isValidISO, parseLocalDateTime } from 'src/utils/dates'
 import { stripHtml } from 'src/utils/html'
-import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
 import {
   cancelMilestoneReminders,
@@ -82,13 +81,22 @@ async function syncGoalReminder(goal) {
 }
 
 async function awardGoalCompletion(goal, previousStatus) {
-  if (goal.status === 'completed' && previousStatus !== 'completed' && settingsRef().gamification) {
-    uiRef().notify(`Goal complete: ${goal.title} 🎉`, 'success', 3400)
-    await awardXp(XP_REWARDS.GOAL_COMPLETE)
+  if (!goal || !settingsRef().gamification) return
+  const input = {
+    activityType: 'goal_completed',
+    sourceType: 'goal',
+    sourceId: goal.id,
+    title: `Goal: ${goal.title}`
+  }
+  if (goal.status === 'completed') {
+    if (previousStatus !== 'completed') uiRef().notify(`Goal complete: ${goal.title} 🎉`, 'success', 3400)
+    await trackActivity(input)
+  } else {
+    await revokeActivity(input)
   }
 }
 
-export async function recalculateGoal(goalId, { notify = false, milestoneXp = 0 } = {}) {
+export async function recalculateGoal(goalId, { notify = false } = {}) {
   const goal = await goalRepo.getGoal(goalId)
   if (!goal) return null
   const milestones = await goalRepo.getMilestones(goalId)
@@ -109,10 +117,7 @@ export async function recalculateGoal(goalId, { notify = false, milestoneXp = 0 
   if (nextStatus !== 'active') await cancelRecord('goal', goalId)
   else if (goal.status !== 'active') await syncGoalReminder(updated)
 
-  if (settingsRef().gamification) {
-    if (milestoneXp) await awardXp(milestoneXp)
-    await evaluateAchievements()
-  }
+  if (settingsRef().gamification) await evaluateAchievements()
   await refreshRoadmapReminders(goalId)
   if (notify) uiRef().bump()
   return updated
@@ -246,8 +251,15 @@ export async function toggleGoalMilestone(milestoneId) {
     is_done: nextDone ? 1 : 0,
     completed_at: nextDone ? new Date().toISOString() : null
   })
-  const xp = nextDone && settingsRef().gamification ? XP_REWARDS.GOAL_MILESTONE : 0
-  await recalculateGoal(milestone.goal_id, { notify: true, milestoneXp: xp })
+  const input = {
+    activityType: 'goal_milestone_completed',
+    sourceType: 'milestone',
+    sourceId: milestoneId,
+    title: `Milestone: ${milestone.title}`
+  }
+  if (nextDone) await trackActivity(input)
+  else await revokeActivity(input)
+  await recalculateGoal(milestone.goal_id, { notify: true })
 }
 
 export async function deleteGoalMilestone(milestoneId) {
@@ -258,6 +270,11 @@ export async function deleteGoalMilestone(milestoneId) {
   } catch (error) {
     console.warn('[Dawn Planner] Milestone reminder cleanup skipped:', error)
   }
+  await revokeActivity({
+    activityType: 'goal_milestone_completed',
+    sourceType: 'milestone',
+    sourceId: milestoneId
+  })
   await goalRepo.deleteMilestone(milestoneId)
   await recalculateGoal(milestone.goal_id, { notify: true })
 }
@@ -306,6 +323,23 @@ export async function deleteGoalById(goalId) {
   } catch (error) {
     console.warn('[Dawn Planner] Roadmap reminder cleanup skipped:', error)
   }
+  try {
+    const milestones = await goalRepo.getMilestones(goalId)
+    for (const milestone of milestones || []) {
+      await revokeActivity({
+        activityType: 'goal_milestone_completed',
+        sourceType: 'milestone',
+        sourceId: milestone.id
+      })
+    }
+  } catch {
+    // Best-effort activity cleanup.
+  }
+  await revokeActivity({
+    activityType: 'goal_completed',
+    sourceType: 'goal',
+    sourceId: goalId
+  })
   await goalRepo.deleteGoal(goalId)
   uiRef().notify('Goal deleted', 'info')
   uiRef().bump()

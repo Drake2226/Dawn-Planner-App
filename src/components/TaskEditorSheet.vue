@@ -129,6 +129,11 @@
         ></textarea>
       </label>
 
+      <LinkedLocationReminderFields
+        v-model="locationReminder"
+        :saved-locations="locationStore.savedLocations"
+      />
+
       <div class="field" style="margin-bottom: 0">
         <span class="field-label">Subtasks and checklist</span>
         <div v-if="form.subtasks.length" class="stack-sm" style="margin-bottom: 8px">
@@ -186,16 +191,33 @@
       </button>
     </template>
   </ClaySheet>
+
+  <ConflictWarningDialog
+    v-model="conflictDialogOpen"
+    :conflicts="pendingConflicts"
+    :candidate="pendingCandidate"
+    :busy="saving"
+    context="task"
+    @save-anyway="saveAnyway"
+    @adjust="onAdjustConflict"
+    @apply-slot="applySlot"
+  />
 </template>
 
 <script setup>
 import { ref, reactive, watch } from 'vue'
 import { CircleAlert, X, Plus, Check, LoaderCircle } from 'lucide-vue-next'
 import ClaySheet from 'src/components/ClaySheet.vue'
+import ConflictWarningDialog from 'src/components/calendar/ConflictWarningDialog.vue'
+import LinkedLocationReminderFields from 'src/components/calendar/LinkedLocationReminderFields.vue'
 import { CLAY_COLORS, PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from 'src/utils/constants'
 import { todayISO } from 'src/utils/dates'
 import { listCategories } from 'src/database/repositories/categoryRepository'
-import { saveTask } from 'src/services/TaskService'
+import { previewTaskConflicts, saveTask } from 'src/services/TaskService'
+import { listReminders, saveReminder, deleteReminder } from 'src/services/LocationReminderService'
+import { getSavedLocation } from 'src/services/SavedLocationService'
+import { useLocationRemindersStore } from 'src/stores/locationReminders'
+import { useUiStore } from 'src/stores/ui'
 import { newTaskKey } from 'src/utils/taskDedupe'
 
 const props = defineProps({
@@ -205,10 +227,17 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
+const locationStore = useLocationRemindersStore()
+const ui = useUiStore()
 const saving = ref(false)
 const error = ref('')
 const subtaskDraft = ref('')
 const categoryOptions = ref([])
+const conflictDialogOpen = ref(false)
+const pendingConflicts = ref([])
+const pendingCandidate = ref(null)
+const linkedReminderOriginal = ref(null)
+const locationReminder = ref({ enabled: false, trigger_type: 'arrive', location_id: '', body: '' })
 let submissionKey = ''
 
 const form = reactive(blankForm())
@@ -278,6 +307,19 @@ function onCategoryChange() {
   if (match?.color) form.color = match.color
 }
 
+function buildCandidate() {
+  return {
+    item_type: 'task',
+    id: props.task?.id ?? null,
+    title: form.title || 'Task',
+    due_date: form.due_date || todayISO(),
+    start_time: form.start_time || '09:00',
+    end_time: form.end_time || '',
+    priority: form.priority || 'medium',
+    status: form.status || 'pending'
+  }
+}
+
 async function submit() {
   if (saving.value) return
   error.value = ''
@@ -287,20 +329,122 @@ async function submit() {
     error.value = 'Please give your task a title.'
     return
   }
+  if (form.start_time && form.end_time && form.end_time <= form.start_time) {
+    error.value = 'End time must be after the start time.'
+    return
+  }
+  if (locationReminder.value.enabled && !locationReminder.value.location_id && !linkedReminderOriginal.value?.id) {
+    error.value = 'Choose a saved place for the location reminder, or turn it off.'
+    return
+  }
+  try {
+    if (form.start_time) {
+      const conflicts = await previewTaskConflicts(form, props.task?.id ?? null)
+      if (conflicts.length) {
+        pendingConflicts.value = conflicts
+        pendingCandidate.value = buildCandidate()
+        conflictDialogOpen.value = true
+        return
+      }
+    }
+    await performSave(false, cleanSubtasks)
+  } catch (err) {
+    error.value = err?.message || 'The task could not be saved.'
+  }
+}
+
+async function performSave(saveAnyway, cleanSubtasks) {
+  if (saving.value) return
   saving.value = true
+  error.value = ''
   try {
     const id = await saveTask(form, {
       id: props.task?.id ?? null,
       subtasks: cleanSubtasks,
-      idempotencyKey: props.task ? null : submissionKey
+      idempotencyKey: props.task ? null : submissionKey,
+      saveAnyway
     })
     submissionKey = ''
+    await syncLinkedLocationReminder(id)
+    conflictDialogOpen.value = false
     emit('saved', id)
     emit('update:modelValue', false)
   } catch (err) {
+    conflictDialogOpen.value = false
     error.value = err?.message || 'The task could not be saved.'
   } finally {
     saving.value = false
+  }
+}
+
+function saveAnyway() {
+  const cleanSubtasks = form.subtasks.filter(item => item.title.trim())
+  performSave(true, cleanSubtasks)
+}
+
+function onAdjustConflict() {
+  conflictDialogOpen.value = false
+  ui.notify('Adjust the start or end time, then save again.', 'info', 2800)
+}
+
+async function applySlot(slot) {
+  conflictDialogOpen.value = false
+  form.due_date = String(slot.start_at).slice(0, 10)
+  form.start_time = String(slot.start_at).slice(11, 16)
+  form.end_time = String(slot.end_at).slice(11, 16)
+  await submit()
+}
+
+async function syncLinkedLocationReminder(taskId) {
+  const reminder = locationReminder.value
+  const original = linkedReminderOriginal.value
+  if (!reminder.enabled) {
+    if (original?.id) {
+      try {
+        await deleteReminder(original.id)
+      } catch {
+        // best-effort
+      }
+    }
+    return
+  }
+  try {
+    let payload
+    if (reminder.location_id) {
+      let place = locationStore.savedLocations.find(item => Number(item.id) === Number(reminder.location_id))
+      if (!place) place = await getSavedLocation(Number(reminder.location_id))
+      if (!place) {
+        ui.notify('The task was saved, but the selected saved place could not be found.', 'warning', 3600)
+        return
+      }
+      payload = {
+        title: form.title.trim(),
+        body: reminder.body || '',
+        trigger_type: reminder.trigger_type || 'arrive',
+        location_id: place.id,
+        location_name: place.name,
+        address: place.address || '',
+        latitude: place.latitude,
+        longitude: place.longitude,
+        radius_m: place.radius_m,
+        linked_type: 'task',
+        linked_id: taskId,
+        enabled: true
+      }
+    } else if (original?.id) {
+      payload = {
+        title: form.title.trim(),
+        body: reminder.body || '',
+        trigger_type: reminder.trigger_type || 'arrive',
+        linked_type: 'task',
+        linked_id: taskId
+      }
+    } else {
+      return
+    }
+    await saveReminder(payload, original?.id || null)
+  } catch (err) {
+    ui.notify(err?.message || 'The task was saved, but its location reminder could not be updated.', 'warning', 3800)
   }
 }
 
@@ -312,11 +456,37 @@ watch(
     error.value = ''
     subtaskDraft.value = ''
     saving.value = false
+    conflictDialogOpen.value = false
+    pendingConflicts.value = []
+    linkedReminderOriginal.value = null
+    locationReminder.value = { enabled: false, trigger_type: 'arrive', location_id: '', body: '' }
     submissionKey = newTaskKey()
     try {
       categoryOptions.value = await listCategories('task')
     } catch {
       categoryOptions.value = [{ id: 'default', name: 'Personal', color: '#FFC9B5' }]
+    }
+    try {
+      await locationStore.refresh()
+    } catch {
+      // Saved places are optional; manual task editing still works.
+    }
+    if (props.task?.id) {
+      try {
+        const linked = await listReminders({ linkedType: 'task', linkedId: props.task.id })
+        if (linked.length) {
+          const reminder = linked[0]
+          linkedReminderOriginal.value = reminder
+          locationReminder.value = {
+            enabled: true,
+            trigger_type: reminder.trigger_type || 'arrive',
+            location_id: reminder.location_id || '',
+            body: reminder.body || ''
+          }
+        }
+      } catch {
+        linkedReminderOriginal.value = null
+      }
     }
   }
 )

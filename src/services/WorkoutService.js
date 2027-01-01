@@ -1,6 +1,8 @@
 import * as workoutRepo from 'src/database/repositories/workoutRepository'
 import { getTaskByIdempotencyKey } from 'src/database/repositories/taskRepository'
+import { listProtectionUsage } from 'src/database/repositories/gamificationRepository'
 import { saveTask } from 'src/services/TaskService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { ensureHabitCompletion, settingsRef, uiRef } from 'src/services/wellnessShared'
 import { addDays, datesInRange, endOfMonth, isValidISO, startOfMonth, startOfWeek, todayISO } from 'src/utils/dates'
 import {
@@ -89,9 +91,29 @@ export async function saveWorkout(form, { id = null } = {}) {
   if (payload.status === 'completed' && payload.habit_id) {
     await ensureHabitCompletion(payload.habit_id, payload.workout_date)
   }
+  await syncWorkoutActivity(workoutId, payload)
   uiRef().notify(existing ? 'Workout updated' : 'Workout saved')
   uiRef().bump()
   return workoutId
+}
+
+async function syncWorkoutActivity(workoutId, session) {
+  if (!workoutId || !session) return
+  if (session.status === 'completed') {
+    await trackActivity({
+      activityType: 'workout_completed',
+      sourceType: 'workout',
+      sourceId: workoutId,
+      title: `Workout: ${session.name || 'Workout'} · ${session.workout_date || ''}`
+    })
+    await evaluateAchievements()
+  } else {
+    await revokeActivity({
+      activityType: 'workout_completed',
+      sourceType: 'workout',
+      sourceId: workoutId
+    })
+  }
 }
 
 export async function getWorkoutWithExercises(id) {
@@ -101,6 +123,11 @@ export async function getWorkoutWithExercises(id) {
 }
 
 export async function deleteWorkout(id) {
+  await revokeActivity({
+    activityType: 'workout_completed',
+    sourceType: 'workout',
+    sourceId: id
+  })
   await workoutRepo.deleteWorkoutSession(id)
   uiRef().notify('Workout deleted', 'info')
   uiRef().bump()
@@ -112,6 +139,7 @@ export async function completeWorkout(id) {
   if (session.status === 'completed') return session
   await workoutRepo.updateWorkoutSession(id, { status: 'completed' })
   if (session.habit_id) await ensureHabitCompletion(session.habit_id, session.workout_date)
+  await syncWorkoutActivity(id, { ...session, status: 'completed' })
   uiRef().notify('Workout completed')
   uiRef().bump()
   return workoutRepo.getWorkoutSession(id)
@@ -228,7 +256,16 @@ export async function getWorkoutDashboard(date = todayISO()) {
   const week = workoutSummary(withExercises, { start: weekStart, end: weekEnd })
   const month = workoutSummary(withExercises, { start: monthStart, end: monthEnd })
   const completed = withExercises.filter(session => session.status === 'completed')
-  const streak = workoutStreak(completed.map(session => session.workout_date), date)
+  let protectedDates = []
+  try {
+    const usage = await listProtectionUsage()
+    protectedDates = usage
+      .filter(row => row.streak_type === 'workout' && row.streak_key === 'workout')
+      .map(row => row.protected_date)
+  } catch {
+    protectedDates = []
+  }
+  const streak = workoutStreak([...completed.map(session => session.workout_date), ...protectedDates], date)
   return {
     date,
     todaySessions: withExercises.filter(session => session.workout_date === date && session.status !== 'cancelled'),

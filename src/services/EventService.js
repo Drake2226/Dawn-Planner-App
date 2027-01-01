@@ -2,12 +2,24 @@ import * as eventRepo from 'src/database/repositories/eventRepository'
 import { listTasksInRange } from 'src/database/repositories/taskRepository'
 import { listNotifications } from 'src/database/repositories/notificationRepository'
 import { listAttachmentsInRange } from 'src/database/repositories/journalRepository'
+import { calendarAdapter } from 'src/database/repositories/calendarAdapter'
+import { listEventOverrides, getExternalCalendar } from 'src/services/calendarEngine'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
 import { getWellnessCalendarItems } from 'src/services/WellnessOverviewService'
 import { getGrowthCalendarItems } from 'src/services/PersonalGrowthService'
+import {
+  previewConflicts,
+  recheckForEvent,
+  acknowledgeConflicts,
+  conflictSettings,
+  detectItemConflicts
+} from 'src/services/ConflictService'
+import { queueSavedEventSync, queueDeletedEventSync } from 'src/services/ExternalCalendarService'
+import { expandOccurrences } from 'src/utils/calendar/recurrence'
+import { detectConflicts as detectPureConflicts } from 'src/utils/calendar/conflicts'
 import {
   addDays,
   advanceByRecurrence,
@@ -130,7 +142,13 @@ export function findConflicts(items = []) {
 
 export async function getEventsForRange(rangeStart, rangeEnd) {
   const events = await eventRepo.listAllEvents()
-  const occurrences = expandEvents(events, rangeStart, rangeEnd)
+  let overrides = []
+  try {
+    overrides = await listEventOverrides(calendarAdapter)
+  } catch {
+    overrides = []
+  }
+  const occurrences = expandOccurrences(events, overrides, rangeStart, rangeEnd)
   const conflicts = findConflicts(occurrences)
   return occurrences.map(event => {
     const key = event.occurrence_key || `event-${event.id}`
@@ -161,8 +179,17 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
 
   if (showEvents) {
     const events = await getEventsForRange(rangeStart, rangeEnd)
+    let calendarNames = {}
+    try {
+      const calendars = await listCalendarsForNames()
+      calendarNames = calendars
+    } catch {
+      calendarNames = {}
+    }
     for (const event of events) {
       if (categories.length && !categories.includes(event.category)) continue
+      const external = String(event.source || 'local') !== 'local'
+      const calendarId = event.external_calendar_id ? Number(event.external_calendar_id) : null
       items.push({
         key: `event-${event.occurrence_key || event.id}`,
         item_type: 'event',
@@ -177,6 +204,10 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
         color: event.color,
         conflicts: event.conflicts || [],
         is_recurrence_instance: event.is_recurrence_instance,
+        external,
+        source_label: external ? (calendarNames[calendarId] || event.source || 'External calendar') : 'Dawn Planner',
+        external_calendar_id: calendarId,
+        is_read_only: Boolean(Number(event.is_read_only)),
         source: event
       })
     }
@@ -288,10 +319,82 @@ export async function getCalendarItems(rangeStart, rangeEnd, filters = {}) {
     }
   }
 
+  // Schedule-aware conflict badges across events (including external) and tasks.
+  try {
+    const conflictItems = items
+      .filter(item => item.item_type === 'event' || item.item_type === 'task')
+      .map(item => {
+        if (item.item_type === 'event') {
+          const event = item.source || {}
+          return {
+            item_type: 'event',
+            id: item.id,
+            occurrence_key: item.occurrence_key,
+            title: item.title,
+            start_at: item.start_at,
+            end_at: item.end_at,
+            all_day: item.all_day,
+            source: event.source || 'local',
+            external_calendar_id: event.external_calendar_id ?? null,
+            is_recurrence_instance: Boolean(item.is_recurrence_instance),
+            recurrence: event.recurrence || 'none'
+          }
+        }
+        const task = item.source || {}
+        return {
+          item_type: 'task',
+          id: item.id,
+          title: item.title,
+          due_date: item.date,
+          start_time: task.start_time,
+          end_time: task.end_time,
+          priority: item.priority,
+          status: item.status
+        }
+      })
+    const pairConflicts = detectItemConflicts(conflictItems, {})
+    const related = new Map()
+    const addTitle = (type, id, occurrenceKey, title) => {
+      const key = type === 'task' ? `task|${id}|` : `event|${id}|${occurrenceKey || ''}`
+      if (!related.has(key)) related.set(key, new Set())
+      related.get(key).add(title)
+    }
+    for (const conflict of pairConflicts) {
+      addTitle(conflict.primary_item_type, conflict.primary_item_id, conflict.primary_occurrence_key, conflict.secondary_title)
+      addTitle(conflict.secondary_item_type, conflict.secondary_item_id, conflict.secondary_occurrence_key, conflict.primary_title)
+    }
+    for (const item of items) {
+      if (item.item_type === 'event') {
+        const key = `event|${item.id}|${item.occurrence_key || ''}`
+        const names = related.get(key)
+        if (names?.size) item.conflicts = [...names]
+        item.has_conflict = Boolean(item.conflicts?.length)
+      } else if (item.item_type === 'task') {
+        const key = `task|${item.id}|`
+        const names = related.get(key)
+        if (names?.size) item.conflicts = [...names]
+        item.has_conflict = Boolean(item.conflicts?.length)
+      }
+    }
+  } catch (error) {
+    console.warn('[Dawn Planner] Calendar conflict badges skipped:', error)
+  }
+
   return items.sort((a, b) => {
     if (a.all_day !== b.all_day) return b.all_day - a.all_day
     return String(a.start_at).localeCompare(String(b.start_at)) || a.title.localeCompare(b.title)
   })
+}
+
+async function listCalendarsForNames() {
+  try {
+    const rows = await calendarAdapter.query('SELECT id, name FROM external_calendars')
+    const map = {}
+    for (const row of rows) map[Number(row.id)] = row.name || 'External calendar'
+    return map
+  } catch {
+    return {}
+  }
 }
 
 function buildEventData(form, existing = null) {
@@ -333,25 +436,64 @@ function buildEventData(form, existing = null) {
     color: form.color || existing?.color || '#C9E1FA',
     recurrence,
     reminder_minutes: reminderMinutes,
-    location: String(form.location ?? existing?.location ?? '').trim()
+    location: String(form.location ?? existing?.location ?? '').trim(),
+    timezone: form.timezone ?? existing?.timezone ?? ''
   }
 }
 
+// Preview conflicts for the event editor before saving. Returns persisted-shape
+// conflict objects from the scheduling engine (events, external events, tasks
+// and time blocks).
+export async function previewEventConflicts(form, excludeId = null, options = {}) {
+  const existing = excludeId ? await eventRepo.getEvent(excludeId) : null
+  const payload = buildEventData(form, existing)
+  const explicitDestination = Object.prototype.hasOwnProperty.call(form, 'destination_calendar_id')
+  const targetCalendarId = explicitDestination
+    ? (form.destination_calendar_id ? Number(form.destination_calendar_id) : null)
+    : (existing?.external_calendar_id ? Number(existing.external_calendar_id) : null)
+  let source = 'local'
+  if (targetCalendarId) {
+    try {
+      const calendar = await getExternalCalendar(calendarAdapter, targetCalendarId)
+      source = calendar?.account_provider || 'local'
+    } catch {
+      source = 'local'
+    }
+  }
+  return previewConflicts(
+    {
+      item_type: 'event',
+      id: excludeId || null,
+      title: payload.title,
+      description: payload.description,
+      start_at: payload.start_at,
+      end_at: payload.end_at,
+      all_day: payload.all_day,
+      source,
+      external_calendar_id: targetCalendarId,
+      recurrence: payload.recurrence,
+      external_rrule: existing?.external_rrule || ''
+    },
+    options
+  )
+}
+
 export async function findConflictsForEvent(candidate, excludeId = null) {
-  if (Number(candidate.all_day)) return []
-  const startDate = datePartOf(candidate.start_at)
-  const rangeStart = addDays(startDate, -1)
-  const rangeEnd = addDays(startDate, 400)
-  const events = (await eventRepo.listAllEvents()).filter(event => event.id !== excludeId)
-  const occurrences = expandEvents(events, rangeStart, rangeEnd)
-  const candidateStart = parseLocalDateTime(candidate.start_at)
-  const candidateEnd = parseLocalDateTime(candidate.end_at)
-  if (!candidateStart || !candidateEnd) return []
-  return occurrences.filter(other => {
-    if (Number(other.all_day)) return false
-    const start = parseLocalDateTime(other.start_at)
-    const end = parseLocalDateTime(other.end_at)
-    return start && end && candidateStart < end && start < candidateEnd
+  if (!candidate || Number(candidate.all_day)) return []
+  const payload = candidate.start_at && candidate.end_at
+    ? candidate
+    : buildEventData(candidate, excludeId ? await eventRepo.getEvent(excludeId) : null)
+  if (Number(payload.all_day)) return []
+  return previewConflicts({
+    item_type: 'event',
+    id: excludeId || candidate.id || null,
+    title: payload.title || 'Event',
+    description: payload.description || '',
+    start_at: payload.start_at,
+    end_at: payload.end_at,
+    all_day: payload.all_day,
+    source: payload.source || 'local',
+    external_calendar_id: payload.external_calendar_id ?? null
   })
 }
 
@@ -381,22 +523,153 @@ async function syncEventReminder(event) {
   })
 }
 
-export async function saveEvent(form, { id = null } = {}) {
+export async function saveEvent(form, { id = null, saveAnyway = false, skipSyncQueue = false } = {}) {
   const existing = id ? await eventRepo.getEvent(id) : null
+  if (existing && Number(existing.is_read_only)) {
+    throw new Error('This event belongs to a read-only calendar and cannot be edited here.')
+  }
   const payload = buildEventData(form, existing)
-  const eventId = existing ? id : await eventRepo.createEvent(payload)
-  if (existing) await eventRepo.updateEvent(id, payload)
+  payload.timezone = form.timezone ?? existing?.timezone ?? ''
+  const explicitDestination = Object.prototype.hasOwnProperty.call(form, 'destination_calendar_id')
+  const targetCalendarId = explicitDestination
+    ? (form.destination_calendar_id ? Number(form.destination_calendar_id) : null)
+    : (existing?.external_calendar_id ? Number(existing.external_calendar_id) : null)
+  let targetCalendar = null
+  let writable = false
+  if (targetCalendarId) {
+    targetCalendar = await getExternalCalendar(calendarAdapter, targetCalendarId)
+    if (!targetCalendar) throw new Error('The destination calendar could not be found.')
+    writable = Boolean(Number(targetCalendar.can_write)) &&
+      ['two_way', 'write'].includes(String(targetCalendar.sync_direction))
+    if (!writable) {
+      throw new Error('This calendar is read-only. Choose a writable calendar or keep the event local.')
+    }
+  }
+  if (writable) {
+    const sameCalendar = existing?.external_calendar_id && Number(existing.external_calendar_id) === Number(targetCalendar.id)
+    if (existing?.external_calendar_id && !sameCalendar && existing.external_event_id) {
+      try {
+        await queueDeletedEventSync(existing)
+      } catch {
+        // Moving calendars still works locally if the delete cannot be queued.
+      }
+    }
+    const keepRemoteId = Boolean(sameCalendar)
+    payload.source = targetCalendar.account_provider || 'local'
+    payload.external_calendar_id = targetCalendar.id
+    payload.external_uid = keepRemoteId ? (existing?.external_uid || '') : ''
+    payload.external_event_id = keepRemoteId ? (existing?.external_event_id || null) : null
+    payload.external_etag = keepRemoteId ? (existing?.external_etag || '') : ''
+    payload.external_updated_at = keepRemoteId ? (existing?.external_updated_at || null) : null
+    payload.external_rrule = keepRemoteId ? (existing?.external_rrule || '') : ''
+    payload.is_read_only = 0
+    payload.sync_status = keepRemoteId && existing?.external_event_id ? 'pending_update' : 'pending'
+    payload.last_synced_at = keepRemoteId ? (existing?.last_synced_at || null) : null
+  } else {
+    if (existing?.external_calendar_id && existing.external_event_id) {
+      try {
+        await queueDeletedEventSync(existing)
+      } catch {
+        // Detaching locally still succeeds when deleting remotely cannot be queued.
+      }
+    }
+    payload.source = 'local'
+    payload.external_calendar_id = null
+    payload.external_event_id = null
+    payload.external_uid = ''
+    payload.external_etag = ''
+    payload.external_updated_at = null
+    payload.external_rrule = ''
+    payload.sync_status = 'local'
+    payload.is_read_only = 0
+    payload.last_synced_at = null
+  }
+
+  const conflicts = await previewConflicts({
+    item_type: 'event',
+    id: existing?.id || null,
+    title: payload.title,
+    description: payload.description,
+    start_at: payload.start_at,
+    end_at: payload.end_at,
+    all_day: payload.all_day,
+    source: payload.source,
+    external_calendar_id: payload.external_calendar_id,
+    recurrence: payload.recurrence,
+    external_rrule: payload.external_rrule || ''
+  })
+
+  let eventId
+  let isNew = false
+  if (existing) {
+    await eventRepo.updateEvent(id, payload)
+    eventId = id
+  } else {
+    eventId = await eventRepo.createEvent(payload)
+    isNew = true
+  }
   const saved = await eventRepo.getEvent(eventId)
   await syncEventReminder(saved)
-  const conflicts = await findConflictsForEvent(saved, eventId)
+  if (writable && !skipSyncQueue) {
+    try {
+      await queueSavedEventSync(saved, { isNew })
+    } catch (error) {
+      console.warn('[Dawn Planner] Event could not be queued for sync:', error)
+    }
+  }
+  if (conflicts.length && saveAnyway) {
+    try {
+      // Recompute with the saved id/recurrence so fingerprints match the
+      // persisted conflict recheck (new events don't have an id before save).
+      const fresh = await previewConflicts({
+        item_type: 'event',
+        id: saved.id,
+        title: saved.title,
+        description: saved.description,
+        start_at: saved.start_at,
+        end_at: saved.end_at,
+        all_day: saved.all_day,
+        source: saved.source || 'local',
+        external_calendar_id: saved.external_calendar_id ?? null,
+        recurrence: saved.recurrence || 'none',
+        external_rrule: saved.external_rrule || ''
+      }).catch(() => [])
+      await acknowledgeConflicts(fresh.length ? fresh : conflicts, { note: 'Saved anyway from the event editor' })
+    } catch {
+      // The event is saved even if conflict history fails.
+    }
+  }
+  try {
+    await recheckForEvent(saved)
+  } catch (error) {
+    console.warn('[Dawn Planner] Conflict recheck skipped:', error)
+  }
   uiRef().notify(existing ? 'Event updated' : 'Event added')
   uiRef().bump()
   return { id: eventId, event: saved, conflicts }
 }
 
 export async function deleteEventById(id) {
+  const existing = await eventRepo.getEvent(id)
+  if (existing && Number(existing.is_read_only)) {
+    throw new Error('This event belongs to a read-only calendar and cannot be deleted here.')
+  }
+  if (existing?.external_calendar_id && existing.external_event_id) {
+    try {
+      await queueDeletedEventSync(existing)
+    } catch {
+      // Local deletion still proceeds.
+    }
+  }
   await cancelRecord('event', id)
   await eventRepo.deleteEvent(id)
+  if (existing) {
+    try {
+      await recheckForEvent(existing)
+    } catch {
+      // Conflict reconciliation is best-effort after deletion.
+    }
+  }
   uiRef().notify('Event deleted', 'info')
   uiRef().bump()
 }

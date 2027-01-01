@@ -1,12 +1,16 @@
 import { runExclusive, transaction } from 'src/database/connection'
 import * as taskRepo from 'src/database/repositories/taskRepository'
-import { getProgress, updateProgress } from 'src/database/repositories/gamificationRepository'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
-import { awardXp, evaluateAchievements, incrementProgress } from 'src/services/GamificationService'
+import {
+  awardDailyBonus,
+  evaluateAchievements,
+  revokeActivity,
+  trackActivity
+} from 'src/services/GamificationService'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
+import { previewConflicts, recheckForTask, acknowledgeConflicts } from 'src/services/ConflictService'
 import {
   advanceByRecurrence,
   combineDateTime,
@@ -160,20 +164,24 @@ export async function syncTaskReminder(task) {
 }
 
 async function evaluateDailyBonus() {
-  const settings = settingsRef()
-  if (!settings.gamification) return
-  const ui = uiRef()
+  if (!settingsRef().gamification) return
   const today = todayISO()
   const tasks = await taskRepo.listTasksByDate(today)
   if (!tasks.length) return
   const hasCompleted = tasks.some(task => task.status === 'completed')
   const hasOpen = tasks.some(task => ['pending', 'in_progress'].includes(task.status))
   if (!hasCompleted || hasOpen) return
-  const progress = await getProgress()
-  if (progress.daily_bonus_date === today) return
-  await updateProgress({ daily_bonus_date: today })
-  ui.notify(`All tasks done! Daily bonus +${XP_REWARDS.DAILY_BONUS} XP`, 'success', 3200)
-  await awardXp(XP_REWARDS.DAILY_BONUS, { silent: true })
+  await awardDailyBonus(today)
+}
+
+function revokeTaskActivities(taskId, extra = {}) {
+  return revokeActivity({
+    activityType: 'task_completed',
+    sourceType: 'task',
+    sourceId: taskId,
+    alsoTypes: ['priority_task_completed', 'overdue_task_completed'],
+    ...extra
+  })
 }
 
 // Marks a task complete or re-opens it. Completing a recurring task schedules its next copy.
@@ -233,8 +241,31 @@ async function applyCompletionUnlocked(taskId, completed = true) {
     }
 
     if (settings.gamification) {
-      await incrementProgress('tasks_completed')
-      await awardXp(XP_REWARDS.TASK)
+      const title = `Task: ${existing.title}`
+      await trackActivity({
+        activityType: 'task_completed',
+        sourceType: 'task',
+        sourceId: taskId,
+        title,
+        metadata: { priority: existing.priority, due_date: existing.due_date }
+      })
+      if (['high', 'urgent'].includes(existing.priority)) {
+        await trackActivity({
+          activityType: 'priority_task_completed',
+          sourceType: 'task',
+          sourceId: taskId,
+          title
+        })
+      }
+      const today = todayISO()
+      if (existing.due_date && existing.due_date < today) {
+        await trackActivity({
+          activityType: 'overdue_task_completed',
+          sourceType: 'task',
+          sourceId: taskId,
+          title
+        })
+      }
       await evaluateDailyBonus()
       await evaluateAchievements()
     }
@@ -243,6 +274,7 @@ async function applyCompletionUnlocked(taskId, completed = true) {
     return taskRepo.getTask(taskId)
   }
 
+  await revokeTaskActivities(taskId)
   await taskRepo.setTaskStatus(taskId, 'pending', null)
   const reopened = await taskRepo.getTask(taskId)
   await syncTaskReminder(reopened)
@@ -263,6 +295,7 @@ export async function setTaskStatus(taskId, status) {
   if (!existing) throw new Error('Task not found.')
   if (status === 'completed') return applyCompletion(taskId, true)
   if (existing.status === 'completed') {
+    await revokeTaskActivities(taskId)
     await taskRepo.setTaskStatus(taskId, status, null)
     const updated = await taskRepo.getTask(taskId)
     await syncTaskReminder(updated)
@@ -276,10 +309,27 @@ export async function setTaskStatus(taskId, status) {
   return updated
 }
 
+export async function previewTaskConflicts(form = {}, excludeId = null) {
+  if (!form || (!form.start_time && !form.start_at)) return []
+  return previewConflicts({
+    item_type: 'task',
+    id: excludeId || null,
+    title: form.title || 'Task',
+    due_date: form.due_date,
+    start_time: form.start_time,
+    end_time: form.end_time,
+    start_at: form.start_at,
+    end_at: form.end_at,
+    priority: form.priority || 'medium',
+    status: form.status || 'pending'
+  })
+}
+
 export async function saveTask(
   data,
-  { id = null, subtasks, idempotencyKey = null, dedupeWindowMs = DEFAULT_DUPLICATE_WINDOW_MS } = {}
+  { id = null, subtasks, idempotencyKey = null, dedupeWindowMs = DEFAULT_DUPLICATE_WINDOW_MS, saveAnyway = false } = {}
 ) {
+  const previewConflictsList = await previewTaskConflicts(data, id).catch(() => [])
   const existing = id ? await taskRepo.getTask(id) : null
   const ui = uiRef()
   const payload = buildTaskData(data, existing)
@@ -329,6 +379,9 @@ export async function saveTask(
       updateData.completed_at = existing.completed_at ?? null
     }
     await taskRepo.updateTask(id, updateData, cleanSubtasks)
+    if (existing.status === 'completed' && payload.status !== 'completed') {
+      await revokeTaskActivities(taskId)
+    }
   }
 
   if (shouldComplete) {
@@ -339,12 +392,41 @@ export async function saveTask(
     ui.bump()
   }
 
+  // Keep persisted scheduling conflicts and the dashboard in sync with timed tasks.
+  if (previewConflictsList.length && saveAnyway) {
+    try {
+      const savedTask = await taskRepo.getTask(taskId)
+      const fresh = savedTask
+        ? await previewTaskConflicts({
+            title: savedTask.title,
+            due_date: savedTask.due_date,
+            start_time: savedTask.start_time,
+            end_time: savedTask.end_time,
+            priority: savedTask.priority,
+            status: savedTask.status
+          }, savedTask.id).catch(() => [])
+        : []
+      await acknowledgeConflicts(fresh.length ? fresh : previewConflictsList, { note: 'Saved scheduled task anyway' })
+    } catch {
+      // Conflict history is best-effort.
+    }
+  }
+  if (data?.start_time || data?.start_at) {
+    try {
+      const savedTask = await taskRepo.getTask(taskId)
+      await recheckForTask(savedTask)
+    } catch (error) {
+      console.warn('[Dawn Planner] Task conflict recheck skipped:', error)
+    }
+  }
+
   ui.notify(existing ? 'Task updated' : 'Task added')
   return taskId
 }
 
 export async function deleteTaskById(id) {
   await cancelRecord('task', id)
+  await revokeTaskActivities(id)
   await taskRepo.deleteTask(id)
   uiRef().notify('Task deleted', 'info')
   uiRef().bump()

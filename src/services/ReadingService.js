@@ -3,12 +3,21 @@ import { getSetting, setSetting } from 'src/database/repositories/settingsReposi
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { isValidISO, todayISO } from 'src/utils/dates'
 import { nextBookState } from 'src/utils/readingStats'
-import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 
 const STATUSES = ['want_to_read', 'reading', 'completed', 'paused']
+
+function syncBookCompletion(bookId, { status, title }) {
+  const input = {
+    activityType: 'book_completed',
+    sourceType: 'book',
+    sourceId: bookId,
+    title: `Book: ${title || 'Book'}`
+  }
+  return status === 'completed' ? trackActivity(input) : revokeActivity(input)
+}
 
 function uiRef() {
   return useUiStore(piniaInstance)
@@ -84,6 +93,14 @@ export async function saveBook(form, { id = null } = {}) {
   } else {
     bookId = await readingRepo.createBook(payload)
   }
+  if (settingsRef().gamification) {
+    const wasCompleted = existing?.status === 'completed'
+    await syncBookCompletion(bookId, { status: payload.status, title: payload.title })
+    if (payload.status === 'completed' && !wasCompleted) {
+      uiRef().notify('You finished a book! 📚', 'success', 3000)
+    }
+    await evaluateAchievements()
+  }
   uiRef().notify(existing ? 'Book updated' : 'Book added to your shelf')
   uiRef().bump()
   return bookId
@@ -101,8 +118,9 @@ export async function logReadingProgress(bookId, newPage, note = '', date = toda
   const wasCompleted = book.status === 'completed'
 
   await readingRepo.updateBook(bookId, next)
+  let logId = null
   if (page !== previousPage || String(note || '').trim()) {
-    await readingRepo.addReadingLog({
+    logId = await readingRepo.addReadingLog({
       book_id: bookId,
       pages_read: pagesRead,
       current_page: page,
@@ -112,11 +130,18 @@ export async function logReadingProgress(bookId, newPage, note = '', date = toda
   }
 
   if (settingsRef().gamification) {
-    if (pagesRead > 0) await awardXp(XP_REWARDS.READING_LOG)
+    if (logId) {
+      await trackActivity({
+        activityType: 'reading_logged',
+        sourceType: 'reading_log',
+        sourceId: logId,
+        title: `Reading: ${book.title} · p.${page}`
+      })
+    }
     if (!wasCompleted && next.status === 'completed') {
       uiRef().notify('You finished a book! 📚', 'success', 3200)
-      await awardXp(XP_REWARDS.BOOK_FINISHED)
     }
+    await syncBookCompletion(bookId, { status: next.status, title: book.title })
     await evaluateAchievements()
   }
 
@@ -150,6 +175,14 @@ export async function setBookStatus(bookId, status) {
     patch.completion_date = null
   }
   await readingRepo.updateBook(bookId, patch)
+  if (settingsRef().gamification) {
+    const wasCompleted = book.status === 'completed'
+    await syncBookCompletion(bookId, { status, title: book.title })
+    if (status === 'completed' && !wasCompleted) {
+      uiRef().notify('You finished a book! 📚', 'success', 3000)
+    }
+    await evaluateAchievements()
+  }
   uiRef().notify('Reading status updated')
   uiRef().bump()
   return readingRepo.getBook(bookId)
@@ -161,8 +194,35 @@ export async function toggleBookFavorite(bookId, favorite) {
 }
 
 export async function deleteBookById(bookId) {
+  try {
+    const logs = await readingRepo.getReadingLogs(bookId, 1000)
+    for (const log of logs || []) {
+      await revokeActivity({
+        activityType: 'reading_logged',
+        sourceType: 'reading_log',
+        sourceId: log.id
+      })
+    }
+  } catch {
+    // Best-effort activity cleanup.
+  }
+  await revokeActivity({
+    activityType: 'book_completed',
+    sourceType: 'book',
+    sourceId: bookId
+  })
   await readingRepo.deleteBook(bookId)
   uiRef().notify('Book removed from your shelf', 'info')
+  uiRef().bump()
+}
+
+export async function deleteReadingLog(logId) {
+  await readingRepo.deleteReadingLog(logId)
+  await revokeActivity({
+    activityType: 'reading_logged',
+    sourceType: 'reading_log',
+    sourceId: logId
+  })
   uiRef().bump()
 }
 

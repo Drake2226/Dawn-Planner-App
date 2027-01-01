@@ -53,6 +53,20 @@ import {
   GROWTH_DEFAULT_LIFE_AREAS,
   GROWTH_TABLE_NAMES
 } from '../../src/database/schema/growthBatch5Schema.js'
+import {
+  GAMIFICATION_BATCH6_ALTERS,
+  GAMIFICATION_BATCH6_INDEX_STATEMENTS,
+  GAMIFICATION_BATCH6_STATEMENTS,
+  GAMIFICATION_TABLE_NAMES
+} from '../../src/database/schema/gamificationBatch6Schema.js'
+import {
+  CALENDAR_BATCH7_ALTERS,
+  CALENDAR_BATCH7_INDEX_STATEMENTS,
+  CALENDAR_BATCH7_STATEMENTS,
+  CALENDAR_TABLE_NAMES
+} from '../../src/database/schema/calendarBatch7Schema.js'
+import { REWARD_CATALOG } from '../../src/utils/gamification/catalog.js'
+import { levelFromXp } from '../../src/utils/gamification/progression.js'
 
 const NOW = '2025-01-31T00:00:00.000Z'
 
@@ -125,7 +139,7 @@ function seedLegacyV5(db) {
   )
 }
 
-test('migrations 6-17 preserve legacy data and add the complete finance, journal, task, wellness and growth schema', async () => {
+test('migrations 6-19 preserve legacy data and add the complete finance, journal, task, wellness, growth, gamification and calendar schema', async () => {
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   try {
@@ -754,7 +768,344 @@ test('migrations 6-17 preserve legacy data and add the complete finance, journal
     db.run('DELETE FROM journal_entries WHERE id = 1')
     assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM journal_attachments')), 0)
 
-    assert.equal(SCHEMA_VERSION, 17)
+    // Legacy progress and achievements created before migration 18 must survive.
+    db.run(
+      `INSERT INTO user_progress
+        (id, xp, daily_bonus_date, tasks_completed, habits_completed, journals_written, created_at, updated_at)
+       VALUES (1, 120, '2025-01-30', 7, 5, 3, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO achievements (id, code, title, description, icon, xp_reward, unlocked_at, created_at)
+       VALUES (1, 'first_task', 'First Task', 'Complete a task', 'award', 20, ?, ?)`,
+      [NOW, NOW]
+    )
+
+    // Migration 18: gamification batch 6 (additive tables, columns, reward seed
+    // and a one-time ledger baseline for pre-existing XP).
+    for (const statement of GAMIFICATION_BATCH6_STATEMENTS) db.run(statement)
+    const progressColumns = new Set(rowsOf(db, 'PRAGMA table_info(user_progress)').map(row => row.name))
+    for (const item of GAMIFICATION_BATCH6_ALTERS) {
+      if (!progressColumns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        progressColumns.add(item.column)
+      }
+    }
+    for (const statement of GAMIFICATION_BATCH6_INDEX_STATEMENTS) db.run(statement)
+    for (const entry of REWARD_CATALOG) {
+      db.run(
+        `INSERT OR IGNORE INTO reward_items
+          (code, name, description, category, item_type, effect_type, effect_value, price, icon, tone, sort_order, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          entry.code,
+          entry.name,
+          entry.description || '',
+          entry.category,
+          entry.item_type || 'permanent',
+          entry.effect_type,
+          typeof entry.effect_value === 'string' ? entry.effect_value : JSON.stringify(entry.effect_value || {}),
+          Number(entry.price) || 0,
+          entry.icon || 'gift',
+          entry.tone || 'butter',
+          Number(entry.sort_order) || 0,
+          entry.is_active === 0 ? 0 : 1,
+          NOW,
+          NOW
+        ]
+      )
+    }
+    db.run(
+      `INSERT OR IGNORE INTO user_progress
+        (id, xp, daily_bonus_date, tasks_completed, habits_completed, journals_written, created_at, updated_at)
+       VALUES (1, 0, NULL, 0, 0, 0, ?, ?)`,
+      [NOW, NOW]
+    )
+    const legacyProgressRow = rowsOf(db, 'SELECT * FROM user_progress WHERE id = 1')[0] || { xp: 0 }
+    const legacyXp = Math.max(0, Math.round(Number(legacyProgressRow.xp) || 0))
+    const legacyLevel = levelFromXp(legacyXp)
+    db.run('UPDATE user_progress SET level = ?, updated_at = ? WHERE id = 1', [legacyLevel, NOW])
+    if (Number(scalar(db, 'SELECT COUNT(*) AS total FROM xp_transactions')) === 0 && legacyXp > 0) {
+      db.run(
+        `INSERT OR IGNORE INTO xp_transactions (kind, amount, reference_key, description, source_type, source_id, created_at)
+         VALUES ('user', ?, ?, 'Existing progress migrated to the XP ledger', 'migration', ?, ?)`,
+        [legacyXp, `xp:migration:v18:${legacyXp}`, 'v18', NOW]
+      )
+    }
+    if (Number(scalar(db, "SELECT COUNT(*) AS total FROM level_history WHERE kind = 'user'")) === 0) {
+      db.run(
+        `INSERT INTO level_history (kind, level, xp, created_at) VALUES ('user', ?, ?, ?)`,
+        [legacyLevel, legacyXp, NOW]
+      )
+    }
+    db.run('PRAGMA user_version = 18')
+
+    const migratedProgress = rowsOf(db, 'SELECT * FROM user_progress WHERE id = 1')[0]
+    assert.equal(migratedProgress.xp, 120)
+    assert.equal(migratedProgress.tasks_completed, 7)
+    assert.equal(migratedProgress.habits_completed, 5)
+    assert.equal(migratedProgress.journals_written, 3)
+    assert.equal(migratedProgress.daily_bonus_date, '2025-01-30')
+    assert.equal(migratedProgress.points_balance, 0)
+    assert.equal(migratedProgress.lifetime_points_earned, 0)
+    assert.equal(migratedProgress.lifetime_points_spent, 0)
+    assert.equal(migratedProgress.level, levelFromXp(120))
+    const legacyAchievement = rowsOf(db, 'SELECT * FROM achievements WHERE id = 1')[0]
+    assert.ok(legacyAchievement, 'legacy achievement was preserved')
+    assert.equal(legacyAchievement.code, 'first_task')
+    assert.equal(legacyAchievement.unlocked_at, NOW)
+    assert.equal(legacyAchievement.xp_reward, 20)
+
+    // Existing XP is represented once in the authoritative ledger and level history.
+    const baselineLedger = rowsOf(db, 'SELECT * FROM xp_transactions ORDER BY id')
+    assert.equal(baselineLedger.length, 1)
+    assert.equal(baselineLedger[0].kind, 'user')
+    assert.equal(baselineLedger[0].amount, 120)
+    assert.equal(baselineLedger[0].reference_key, 'xp:migration:v18:120')
+    assert.equal(baselineLedger[0].source_type, 'migration')
+    const baselineLevels = rowsOf(db, 'SELECT * FROM level_history ORDER BY id')
+    assert.equal(baselineLevels.length, 1)
+    assert.equal(baselineLevels[0].kind, 'user')
+    assert.equal(baselineLevels[0].level, levelFromXp(120))
+    assert.equal(baselineLevels[0].xp, 120)
+    assert.equal(rowsOf(db, "SELECT * FROM xp_transactions WHERE kind = 'companion'").length, 0)
+
+    // Reward catalog is seeded once and stays stable if migrations/seed code rerun.
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM reward_items')), REWARD_CATALOG.length)
+    for (const entry of REWARD_CATALOG) {
+      assert.equal(Number(scalar(db, `SELECT COUNT(*) AS total FROM reward_items WHERE code = '${entry.code}'`)), 1, entry.code)
+    }
+    db.run(
+      `UPDATE reward_items SET price = 99 WHERE code = 'streak_shield'`
+    )
+    for (const entry of REWARD_CATALOG) {
+      db.run(
+        `INSERT OR IGNORE INTO reward_items
+          (code, name, description, category, item_type, effect_type, effect_value, price, icon, tone, sort_order, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          entry.code,
+          entry.name,
+          entry.description || '',
+          entry.category,
+          entry.item_type || 'permanent',
+          entry.effect_type,
+          typeof entry.effect_value === 'string' ? entry.effect_value : JSON.stringify(entry.effect_value || {}),
+          Number(entry.price) || 0,
+          entry.icon || 'gift',
+          entry.tone || 'butter',
+          Number(entry.sort_order) || 0,
+          entry.is_active === 0 ? 0 : 1,
+          NOW,
+          NOW
+        ]
+      )
+    }
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM reward_items')), REWARD_CATALOG.length)
+    assert.equal(Number(scalar(db, "SELECT price FROM reward_items WHERE code = 'streak_shield'")), 99)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM xp_transactions')), 1)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM level_history')), 1)
+
+    // Fresh install path: no progress row yet, xp 0 seeds a row without a ledger entry.
+    const freshDb = new SQL.Database()
+    try {
+      for (const statement of [...SCHEMA_STATEMENTS]) freshDb.run(statement)
+      freshDb.run("DELETE FROM user_progress WHERE id = 1")
+      for (const statement of GAMIFICATION_BATCH6_STATEMENTS) freshDb.run(statement)
+      const freshColumns = new Set(rowsOf(freshDb, 'PRAGMA table_info(user_progress)').map(row => row.name))
+      for (const item of GAMIFICATION_BATCH6_ALTERS) {
+        if (!freshColumns.has(item.column)) {
+          freshDb.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+          freshColumns.add(item.column)
+        }
+      }
+      freshDb.run(
+        `INSERT OR IGNORE INTO user_progress
+          (id, xp, daily_bonus_date, tasks_completed, habits_completed, journals_written, created_at, updated_at)
+         VALUES (1, 0, NULL, 0, 0, 0, ?, ?)`,
+        [NOW, NOW]
+      )
+      assert.equal(rowsOf(freshDb, 'SELECT * FROM user_progress WHERE id = 1')[0].level, 1)
+      assert.equal(Number(scalar(freshDb, 'SELECT COUNT(*) AS total FROM xp_transactions')), 0)
+    } finally {
+      freshDb.close()
+    }
+
+    // Batch 6 constraints: unique ledger keys, valid kinds/statuses and non-negative prices.
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO xp_transactions (kind, amount, reference_key, created_at)
+         VALUES ('user', 5, 'xp:migration:v18:120', ?)`,
+        [NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO xp_transactions (kind, amount, reference_key, created_at)
+         VALUES ('guild', 5, 'xp:bad-kind', ?)`,
+        [NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO xp_transactions (kind, amount, reference_key, created_at)
+         VALUES ('user', 0, 'xp:zero', ?)`,
+        [NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO point_transactions (kind, amount, reference_key, created_at)
+         VALUES ('spend', 5, 'pt:spend-ok', ?), ('gift', 5, 'pt:bad-kind', ?)`,
+        [NOW, NOW]
+      )
+    })
+    db.run(
+      `INSERT INTO point_transactions (kind, amount, reference_key, created_at)
+       VALUES ('earn', 5, 'pt:earn-ok', ?)`,
+      [NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO point_transactions (kind, amount, reference_key, created_at)
+         VALUES ('earn', 5, 'pt:earn-ok', ?)`,
+        [NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO daily_challenges (challenge_date, template_id, title, difficulty, created_at, updated_at)
+         VALUES ('2025-01-31', 'bad_difficulty', 'Bad', 'legendary', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO reward_items (code, name, category, effect_type, price, created_at, updated_at)
+         VALUES ('negative_price', 'Bad', 'consumable', 'streak_shield', -1, ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    // One protection row per streak and date.
+    db.run(
+      `INSERT INTO streak_protection_usage (streak_type, streak_key, protected_date, shields_spent, created_at)
+       VALUES ('habit', '1', '2025-01-29', 1, ?)`,
+      [NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO streak_protection_usage (streak_type, streak_key, protected_date, shields_spent, created_at)
+         VALUES ('habit', '1', '2025-01-29', 1, ?)`,
+        [NOW]
+      )
+    })
+    // Quest deletion cascades to requirements.
+    db.run(
+      `INSERT INTO weekly_quests (id, week_start, week_end, template_id, title, created_at, updated_at)
+       VALUES (1, '2025-01-27', '2025-02-02', 'test_quest', 'Test', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO weekly_quest_requirements
+        (quest_id, requirement_key, label, activity_types, target, mode, progress, is_met, sort_order)
+       VALUES (1, 'tasks', 'Do tasks', '[]', 1, 'count', 0, 0, 0)`
+    )
+    db.run('DELETE FROM weekly_quests WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM weekly_quest_requirements WHERE quest_id = 1')), 0)
+
+    // Legacy calendar data created before migration 19 must survive.
+    db.run(
+      `INSERT INTO events
+        (id, title, description, start_at, end_at, all_day, category, color, recurrence, reminder_minutes, location, created_at, updated_at)
+       VALUES (1, 'Legacy event', '', '2025-02-01T09:00', '2025-02-01T10:00', 0, 'Personal', '#C9E1FA', 'none', 15, 'Home', ?, ?)`,
+      [NOW, NOW]
+    )
+
+    // Migration 19: calendar batch 7 (additive events columns, external
+    // calendars, location reminders and scheduling conflicts).
+    for (const statement of CALENDAR_BATCH7_STATEMENTS) db.run(statement)
+    const eventColumns = new Set(rowsOf(db, 'PRAGMA table_info(events)').map(row => row.name))
+    for (const item of CALENDAR_BATCH7_ALTERS) {
+      if (!eventColumns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        eventColumns.add(item.column)
+      }
+    }
+    for (const statement of CALENDAR_BATCH7_INDEX_STATEMENTS) db.run(statement)
+    db.run('PRAGMA user_version = 19')
+
+    const migratedEvent = rowsOf(db, 'SELECT * FROM events WHERE id = 1')[0]
+    assert.ok(migratedEvent, 'legacy event was preserved')
+    assert.equal(migratedEvent.title, 'Legacy event')
+    assert.equal(migratedEvent.source, 'local')
+    assert.equal(migratedEvent.sync_status, 'local')
+    assert.equal(migratedEvent.is_read_only, 0)
+    assert.equal(migratedEvent.external_calendar_id, null)
+    assert.equal(migratedEvent.external_event_id, null)
+    assert.equal(migratedEvent.external_uid, '')
+    assert.equal(migratedEvent.timezone, '')
+
+    // Batch 7 constraints: duplicate external ids are rejected, invalid
+    // severities/radii are rejected, and trigger logs cascade on deletion.
+    db.run(
+      `INSERT INTO external_calendar_accounts (id, provider, email, created_at, updated_at)
+       VALUES (1, 'google', 'user@example.com', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO external_calendars (id, account_id, provider_calendar_id, name, created_at, updated_at)
+       VALUES (1, 1, 'primary', 'Primary', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO events
+        (id, title, start_at, end_at, external_calendar_id, external_event_id, created_at, updated_at)
+       VALUES (2, 'External one', '2025-02-02T09:00', '2025-02-02T10:00', 1, 'evt-1', ?, ?)`,
+      [NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO events
+          (id, title, start_at, end_at, external_calendar_id, external_event_id, created_at, updated_at)
+         VALUES (3, 'Duplicate external', '2025-02-02T11:00', '2025-02-02T12:00', 1, 'evt-1', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO saved_locations (name, latitude, longitude, radius_m, created_at, updated_at)
+         VALUES ('Too tiny', 14.6, 120.98, 5, ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    db.run(
+      `INSERT INTO saved_locations (id, name, kind, latitude, longitude, radius_m, created_at, updated_at)
+       VALUES (1, 'Home', 'home', 14.6, 120.98, 150, ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO location_reminders (id, title, location_id, location_name, latitude, longitude, radius_m, trigger_type, created_at, updated_at)
+       VALUES (1, 'Buy milk', 1, 'Home', 14.6, 120.98, 150, 'arrive', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO location_trigger_log (reminder_id, event_type, occurred_at, created_at)
+       VALUES (1, 'enter', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run('DELETE FROM location_reminders WHERE id = 1')
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM location_trigger_log WHERE reminder_id = 1')), 0)
+    assert.equal(Number(scalar(db, 'SELECT COUNT(*) AS total FROM saved_locations WHERE id = 1')), 1)
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO schedule_conflicts
+          (fingerprint, primary_item_type, primary_item_id, secondary_item_type, secondary_item_id, start_at, end_at, severity, reason, created_at, updated_at)
+         VALUES ('fp-bad', 'event', '1', 'event', '2', '2025-02-01T09:00', '2025-02-01T10:00', 'critical', 'direct_overlap', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+
+    assert.equal(SCHEMA_VERSION, 19)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
     // Every declared table (including the budget, finance and journal tables) exists.
@@ -767,6 +1118,8 @@ test('migrations 6-17 preserve legacy data and add the complete finance, journal
     for (const table of JOURNAL_TABLE_NAMES) assert.ok(existingTables.has(table), `missing journal table ${table}`)
     for (const table of WELLNESS_TABLE_NAMES) assert.ok(existingTables.has(table), `missing wellness table ${table}`)
     for (const table of GROWTH_TABLE_NAMES) assert.ok(existingTables.has(table), `missing growth table ${table}`)
+    for (const table of GAMIFICATION_TABLE_NAMES) assert.ok(existingTables.has(table), `missing gamification table ${table}`)
+    for (const table of CALENDAR_TABLE_NAMES) assert.ok(existingTables.has(table), `missing calendar table ${table}`)
 
     // Backup compatibility: every table the backup layer iterates over is queryable.
     assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)

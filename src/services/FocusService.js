@@ -4,6 +4,7 @@ import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { parseLocalDateTime, toLocalDateTimeInput, todayISO, addDays } from 'src/utils/dates'
 
 const CONFIG_KEY = 'dawn.focus.config.v1'
@@ -155,12 +156,22 @@ export async function completeSession(id, { interrupted = false } = {}) {
   uiRef().bump()
   if (status === 'completed' && session.session_type === 'focus') {
     try {
-      const settings = settingsRef()
-      if (settings.gamification) {
-        const { awardXp } = await import('src/services/GamificationService')
-        await awardXp(5)
+      if (settingsRef().gamification) {
+        await trackActivity({
+          activityType: 'focus_session_completed',
+          sourceType: 'focus_session',
+          sourceId: id,
+          title: `Focus session: ${Math.max(1, Math.round(actual / 60))} min`
+        })
+        await evaluateAchievements()
       }
     } catch { /* ignore */ }
+  } else {
+    await revokeActivity({
+      activityType: 'focus_session_completed',
+      sourceType: 'focus_session',
+      sourceId: id
+    })
   }
   return focusRepo.getSession(id)
 }
@@ -172,6 +183,11 @@ export async function cancelSession(id) {
     status: 'cancelled',
     ended_at: toLocalDateTimeInput(new Date()),
     actual_duration_seconds: 0
+  })
+  await revokeActivity({
+    activityType: 'focus_session_completed',
+    sourceType: 'focus_session',
+    sourceId: id
   })
   await cancelRecord('focus', id)
   uiRef().bump()

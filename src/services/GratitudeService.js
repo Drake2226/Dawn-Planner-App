@@ -10,6 +10,7 @@ import { cancelModule, scheduleNotification } from 'src/services/NotificationSer
 import { isValidISO, todayISO, addMonths, monthKey } from 'src/utils/dates'
 import { textToRichHtml } from 'src/utils/journal'
 import { calculateStreaks } from 'src/utils/streaks'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 
 const REMINDER_KEY = 'gratitude_reminder'
 const REMINDER_PRESETS = {
@@ -235,6 +236,15 @@ export async function saveGratitudeEntry(form, { id = null } = {}) {
     if (entry) await journalRepo.deleteJournalEntry(entryId)
     throw error
   }
+  if (gratitudeId && useSettingsStore(piniaInstance).gamification) {
+    await trackActivity({
+      activityType: 'gratitude_entry_saved',
+      sourceType: 'gratitude',
+      sourceId: gratitudeId,
+      title: `Gratitude · ${entryDate}`
+    })
+    await evaluateAchievements()
+  }
   uiRef().notify('Gratitude saved')
   uiRef().bump()
   return gratitudeId
@@ -250,6 +260,11 @@ export async function deleteGratitudeEntryById(id) {
     await gratitudeRepo.deleteGratitudeEntry(id)
     uiRef().bump()
   }
+  await revokeActivity({
+    activityType: 'gratitude_entry_saved',
+    sourceType: 'gratitude',
+    sourceId: id
+  })
 }
 
 export async function toggleGratitudeFavorite(id, favorite) {

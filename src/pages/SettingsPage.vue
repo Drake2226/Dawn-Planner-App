@@ -209,6 +209,29 @@
         </p>
       </ClayCard>
 
+      <!-- Calendar -->
+      <div class="section-head" style="margin: 2px 2px 0">
+        <h2 class="section-title">Calendar & reminders</h2>
+      </div>
+      <ClayCard padding="sm">
+        <button type="button" class="action-row" @click="router.push({ name: 'calendar-settings' })">
+          <span class="icon-bubble icon-bubble--sm" style="background: var(--sky); color: var(--tone-ink)"><CalendarDays :size="17" /></span>
+          <span class="grow">
+            <span class="action-title">Calendar connections & location reminders</span>
+            <span class="tiny">Sync Google, Outlook or ICS calendars, manage saved places and conflict settings.</span>
+          </span>
+          <ChevronRight :size="17" class="muted" />
+        </button>
+        <button type="button" class="action-row" @click="router.push({ name: 'calendar-conflicts' })">
+          <span class="icon-bubble icon-bubble--sm" style="background: var(--butter); color: var(--tone-ink)"><TriangleAlert :size="17" /></span>
+          <span class="grow">
+            <span class="action-title">Scheduling conflicts</span>
+            <span class="tiny">Review overlaps and resolved conflict history.</span>
+          </span>
+          <ChevronRight :size="17" class="muted" />
+        </button>
+      </ClayCard>
+
       <!-- Data -->
       <div class="section-head" style="margin: 2px 2px 0">
         <h2 class="section-title">Your data</h2>
@@ -453,7 +476,7 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Save, Info, Bell, Lock, KeyRound, Database, Download, Upload, FileDown, Trash2,
-  ChevronRight, ShieldCheck, LoaderCircle
+  ChevronRight, ShieldCheck, LoaderCircle, CalendarDays, TriangleAlert
 } from 'lucide-vue-next'
 import BrandMark from 'src/components/BrandMark.vue'
 import PageHeader from 'src/components/PageHeader.vue'

@@ -1,7 +1,9 @@
 import * as scRepo from 'src/database/repositories/selfCareRepository'
 import * as taskRepo from 'src/database/repositories/taskRepository'
+import { listProtectionUsage } from 'src/database/repositories/gamificationRepository'
 import { cancelRecordsInRange, scheduleNotification } from 'src/services/NotificationService'
 import { saveTask } from 'src/services/TaskService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { ensureHabitCompletion, settingsRef, uiRef } from 'src/services/wellnessShared'
 import {
   addDays,
@@ -213,6 +215,20 @@ export async function saveRoutine(form, { id = null } = {}) {
 export async function deleteRoutine(id) {
   const base = Number(id) * 1000
   await cancelRecordsInRange('selfCare', base, base + 999)
+  try {
+    const completions = await scRepo.listCompletionsForRoutine(id)
+    for (const completion of completions || []) {
+      if (completion.routine_item_id !== null && completion.routine_item_id !== undefined) {
+        await revokeActivity({
+          activityType: 'selfcare_completed',
+          sourceType: 'selfcare',
+          sourceId: `${id}:${completion.routine_item_id}:${completion.log_date}`
+        })
+      }
+    }
+  } catch {
+    // Revoking activity markers must never block routine deletion.
+  }
   await scRepo.deleteRoutine(id)
   uiRef().notify('Routine deleted', 'info')
   uiRef().bump()
@@ -322,6 +338,22 @@ export async function completeRoutineItem({
     actual_duration: status === 'skipped' ? 0 : duration,
     notes
   })
+  const sourceId = `${routineId}:${item.id}:${date}`
+  if (status === 'completed') {
+    await trackActivity({
+      activityType: 'selfcare_completed',
+      sourceType: 'selfcare',
+      sourceId,
+      title: `Self-care: ${item.name || 'Activity'}${routine.name ? ` · ${routine.name}` : ''}`
+    })
+    await evaluateAchievements()
+  } else {
+    await revokeActivity({
+      activityType: 'selfcare_completed',
+      sourceType: 'selfcare',
+      sourceId
+    })
+  }
   await maybeCompleteHabit(routine, date)
   uiRef().bump()
   return saved
@@ -330,6 +362,11 @@ export async function completeRoutineItem({
 export async function undoRoutineItem({ routineId, itemId, date = todayISO() }) {
   const existing = await scRepo.getCompletion(routineId, itemId, date)
   if (!existing) return
+  await revokeActivity({
+    activityType: 'selfcare_completed',
+    sourceType: 'selfcare',
+    sourceId: `${routineId}:${itemId}:${date}`
+  })
   await scRepo.deleteCompletion(existing.id)
   uiRef().bump()
 }
@@ -446,11 +483,29 @@ export async function getSelfCareDashboard(date = todayISO()) {
     completionsByRoutine.get(completion.routine_id).push(completion)
   }
   const routineMap = new Map(routines.map(routine => [Number(routine.id), routine]))
-  const streaks = routines.map(routine => ({
-    routineId: routine.id,
-    name: routine.name,
-    streak: routineStreak(routine, (completionsByRoutine.get(routine.id) || []).map(item => item.log_date), date)
-  }))
+  const protectedByRoutine = new Map()
+  try {
+    const usage = await listProtectionUsage()
+    for (const row of usage) {
+      if (row.streak_type !== 'selfcare' || !String(row.streak_key).startsWith('routine:')) continue
+      const routineId = Number(String(row.streak_key).slice('routine:'.length))
+      if (!protectedByRoutine.has(routineId)) protectedByRoutine.set(routineId, [])
+      protectedByRoutine.get(routineId).push(row.protected_date)
+    }
+  } catch {
+    // Protection overlay is optional for stats.
+  }
+  const streaks = routines.map(routine => {
+    const dates = (completionsByRoutine.get(routine.id) || [])
+      .filter(item => item.status === 'completed')
+      .map(item => item.log_date)
+    const overlayDates = [...dates, ...(protectedByRoutine.get(Number(routine.id)) || [])]
+    return {
+      routineId: routine.id,
+      name: routine.name,
+      streak: routineStreak(routine, overlayDates, date)
+    }
+  })
   const recent = [...recentCompletions]
     .sort((a, b) => String(b.completed_at || b.log_date).localeCompare(String(a.completed_at || a.log_date)))
     .slice(0, 8)

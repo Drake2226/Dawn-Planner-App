@@ -1,11 +1,11 @@
 import * as habitRepo from 'src/database/repositories/habitRepository'
+import { listProtectionUsage } from 'src/database/repositories/gamificationRepository'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { ALL_DAYS, computeHabitStats, parseScheduleDays } from 'src/utils/habitStats'
 import { isValidISO, todayISO } from 'src/utils/dates'
-import { awardXp, evaluateAchievements, incrementProgress } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
 
 const FREQUENCY_TYPES = ['daily', 'weekly', 'custom']
@@ -33,13 +33,30 @@ export async function getHabitsWithStats({ includeArchived = false } = {}) {
   const grouped = groupLogsByHabit(logs)
   const settings = settingsRef()
   const today = todayISO()
+  let protectedDatesByHabit = {}
+  try {
+    const usage = await listProtectionUsage()
+    for (const row of usage) {
+      if (row.streak_type !== 'habit' || !String(row.streak_key).startsWith('habit:')) continue
+      const habitId = String(row.streak_key).slice('habit:'.length)
+      if (!protectedDatesByHabit[habitId]) protectedDatesByHabit[habitId] = []
+      protectedDatesByHabit[habitId].push(row.protected_date)
+    }
+  } catch {
+    protectedDatesByHabit = {}
+  }
   return habits.map(habit => {
     const habitLogs = grouped[habit.id] || []
     return {
       ...habit,
       scheduleDays: parseScheduleDays(habit),
       logs: habitLogs,
-      stats: computeHabitStats(habit, habitLogs, { today, weekStart: settings.weekStart })
+      protectedDates: protectedDatesByHabit[String(habit.id)] || [],
+      stats: computeHabitStats(habit, habitLogs, {
+        today,
+        weekStart: settings.weekStart,
+        protectedDatesByHabit
+      })
     }
   })
 }
@@ -134,12 +151,19 @@ export async function toggleHabitLog(habitId, date = todayISO(), completed = nul
 
   await habitRepo.setHabitLog(habitId, date, target)
 
+  const activity = {
+    activityType: 'habit_completed',
+    sourceType: 'habit',
+    sourceId: `${habitId}:${date}`,
+    title: `Habit: ${habit.name} · ${date}`
+  }
   if (target && !isCompleted) {
     if (settingsRef().gamification) {
-      await incrementProgress('habits_completed')
-      await awardXp(XP_REWARDS.HABIT)
+      await trackActivity(activity)
       await evaluateAchievements()
     }
+  } else if (!target && isCompleted) {
+    await revokeActivity(activity)
   }
 
   uiRef().bump()
@@ -168,6 +192,19 @@ export async function setHabitArchived(id, archived) {
 
 export async function deleteHabitById(id) {
   await cancelRecord('habit', id)
+  // Remove this habit's activity markers (source ids are `${habitId}:${date}`).
+  try {
+    const logs = await habitRepo.getHabitLogs(id)
+    for (const log of logs || []) {
+      await revokeActivity({
+        activityType: 'habit_completed',
+        sourceType: 'habit',
+        sourceId: `${id}:${log.log_date}`
+      })
+    }
+  } catch {
+    // Revoking markers is best-effort and must never block deletion.
+  }
   await habitRepo.deleteHabit(id)
   uiRef().notify('Habit and its history deleted', 'info')
   uiRef().bump()

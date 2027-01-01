@@ -3,6 +3,7 @@ import * as eventRepo from 'src/database/repositories/eventRepository'
 import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
 import { expandEvents } from 'src/services/EventService'
+import { previewConflicts, recheckRange } from 'src/services/ConflictService'
 import {
   parseLocalDateTime, toLocalDateTimeInput, todayISO, addDays, combineDateTime
 } from 'src/utils/dates'
@@ -16,6 +17,30 @@ function diffMinutes(start, end) {
   const b = parseLocalDateTime(end)
   if (!a || !b) return 0
   return Math.round((b.getTime() - a.getTime()) / 60000)
+}
+
+export async function previewBlockConflicts(data = {}, excludeId = null) {
+  if (!data.start_at || !data.end_at) return []
+  return previewConflicts({
+    item_type: 'time_block',
+    id: excludeId || null,
+    title: data.title || 'Time block',
+    start_at: data.start_at,
+    end_at: data.end_at,
+    all_day: 0,
+    status: data.status || 'planned'
+  })
+}
+
+async function recheckBlockRange(block) {
+  if (!block?.start_at) return null
+  const startDate = String(block.start_at).slice(0, 10)
+  const endDate = String(block.end_at || block.start_at).slice(0, 10)
+  try {
+    return await recheckRange({ rangeStart: addDays(startDate, -1), rangeEnd: addDays(endDate >= startDate ? endDate : startDate, 1) })
+  } catch {
+    return null
+  }
 }
 
 export async function createBlock(data) {
@@ -35,9 +60,11 @@ export async function createBlock(data) {
     recurrence_rule: data.recurrence_rule || 'none',
     actual_duration_seconds: data.actual_duration_seconds || 0
   })
+  const created = await blockRepo.getBlock(id)
+  await recheckBlockRange(created)
   uiRef().notify('Time block added')
   uiRef().bump()
-  return blockRepo.getBlock(id)
+  return created
 }
 
 export async function updateBlock(id, patch) {
@@ -46,13 +73,19 @@ export async function updateBlock(id, patch) {
     const e = parseLocalDateTime(patch.end_at)
     if (!s || !e || e <= s) throw new Error('End time must be after start time.')
   }
+  const before = await blockRepo.getBlock(id)
   await blockRepo.updateBlock(id, patch)
+  const updated = await blockRepo.getBlock(id)
+  await recheckBlockRange(before)
+  if (updated && updated.start_at !== before?.start_at) await recheckBlockRange(updated)
   uiRef().bump()
-  return blockRepo.getBlock(id)
+  return updated
 }
 
 export async function deleteBlock(id) {
+  const before = await blockRepo.getBlock(id)
   await blockRepo.deleteBlock(id)
+  await recheckBlockRange(before)
   uiRef().notify('Time block removed', 'info')
   uiRef().bump()
 }

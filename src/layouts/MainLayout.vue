@@ -49,12 +49,13 @@
 
       <QuickAddSheet />
       <ToastHost />
+      <GamificationCelebration />
     </q-page-container>
   </q-layout>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
@@ -65,15 +66,45 @@ import BottomNav from 'src/components/BottomNav.vue'
 import QuickAddSheet from 'src/components/QuickAddSheet.vue'
 import ToastHost from 'src/components/ToastHost.vue'
 import AppLock from 'src/components/AppLock.vue'
+import GamificationCelebration from 'src/components/gamification/GamificationCelebration.vue'
 import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
 import { useSettingsStore } from 'src/stores/settings'
+import { useGamificationStore } from 'src/stores/gamification'
 import { retryBootstrap } from 'src/services/startup'
+import { runAutoProtection } from 'src/services/StreakProtectionService'
+import { initializeCalendarServices, disposeCalendarServices } from 'src/services/calendarBootstrap'
 
 const route = useRoute()
 const ui = useUiStore()
 const settings = useSettingsStore()
+const gamification = useGamificationStore()
 const retrying = ref(false)
+
+// Apply saved rewards (accent colors etc.) as soon as the database is ready,
+// then run optional automatic streak protection for configured streaks.
+watch(
+  () => ui.dbReady,
+  async ready => {
+    if (!ready) return
+    try {
+      await gamification.refresh()
+    } catch (error) {
+      console.warn('[Dawn Planner] Gamification refresh skipped:', error)
+    }
+    try {
+      await runAutoProtection()
+    } catch (error) {
+      console.warn('[Dawn Planner] Auto protection skipped:', error)
+    }
+    try {
+      await initializeCalendarServices()
+    } catch (error) {
+      console.warn('[Dawn Planner] Calendar services skipped:', error)
+    }
+  },
+  { immediate: true }
+)
 
 const HIDDEN_FAB_ROUTES = ['settings', 'search', 'reminders', 'achievements', 'weekly', 'reading', 'goals', 'wellness']
 const FAB_TYPES = {
@@ -270,5 +301,10 @@ onBeforeUnmount(() => {
     }
   }
   nativeListeners = []
+  try {
+    disposeCalendarServices()
+  } catch {
+    // Calendar listeners may already be gone.
+  }
 })
 </script>

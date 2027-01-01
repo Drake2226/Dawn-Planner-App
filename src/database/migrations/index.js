@@ -18,6 +18,18 @@ import {
   GROWTH_DEFAULT_LIFE_AREAS
 } from 'src/database/schema/growthBatch5Schema'
 import {
+  GAMIFICATION_BATCH6_ALTERS,
+  GAMIFICATION_BATCH6_INDEX_STATEMENTS,
+  GAMIFICATION_BATCH6_STATEMENTS
+} from 'src/database/schema/gamificationBatch6Schema'
+import {
+  CALENDAR_BATCH7_ALTERS,
+  CALENDAR_BATCH7_INDEX_STATEMENTS,
+  CALENDAR_BATCH7_STATEMENTS
+} from 'src/database/schema/calendarBatch7Schema'
+import { REWARD_CATALOG } from 'src/utils/gamification/catalog'
+import { levelFromXp } from 'src/utils/gamification/progression'
+import {
   TASK_BATCH1_ALTERS,
   TASK_BATCH1_INDEX_STATEMENTS
 } from 'src/database/schema/taskSchema'
@@ -383,6 +395,96 @@ export const migrations = [
          VALUES (1, 'monthly', 30, '09:00', 0, ?, ?)`,
         [now, now]
       )
+    }
+  },
+  {
+    version: 18,
+    name: 'gamification_batch6',
+    statements: [...GAMIFICATION_BATCH6_STATEMENTS],
+    async run() {
+      // Columns are added before any index or seed that references them.
+      for (const item of GAMIFICATION_BATCH6_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of GAMIFICATION_BATCH6_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+
+      const now = new Date().toISOString()
+      for (const entry of REWARD_CATALOG) {
+        await run(
+          `INSERT OR IGNORE INTO reward_items
+            (code, name, description, category, item_type, effect_type, effect_value, price, icon, tone, sort_order, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            entry.code,
+            entry.name,
+            entry.description || '',
+            entry.category,
+            entry.item_type || 'permanent',
+            entry.effect_type,
+            typeof entry.effect_value === 'string' ? entry.effect_value : JSON.stringify(entry.effect_value || {}),
+            Number(entry.price) || 0,
+            entry.icon || 'gift',
+            entry.tone || 'butter',
+            Number(entry.sort_order) || 0,
+            entry.is_active === 0 ? 0 : 1,
+            now,
+            now
+          ]
+        )
+      }
+
+      // Preserve existing progress: seed the aggregate row if missing, then
+      // record a baseline ledger entry equal to the existing XP so future
+      // awards never duplicate historic totals.
+      await run(
+        `INSERT OR IGNORE INTO user_progress
+          (id, xp, daily_bonus_date, tasks_completed, habits_completed, journals_written, created_at, updated_at)
+         VALUES (1, 0, NULL, 0, 0, 0, ?, ?)`,
+        [now, now]
+      )
+      const progressRows = await query('SELECT * FROM user_progress WHERE id = 1')
+      const progress = progressRows[0] || { xp: 0 }
+      const existingXp = Math.max(0, Math.round(Number(progress.xp) || 0))
+      const level = levelFromXp(existingXp)
+      await run('UPDATE user_progress SET level = ?, updated_at = ? WHERE id = 1', [level, now])
+
+      const ledgerRows = await query('SELECT COUNT(*) AS total FROM xp_transactions')
+      if (Number(ledgerRows[0]?.total ?? 0) === 0 && existingXp > 0) {
+        await run(
+          `INSERT OR IGNORE INTO xp_transactions (kind, amount, reference_key, description, source_type, source_id, created_at)
+           VALUES ('user', ?, ?, 'Existing progress migrated to the XP ledger', 'migration', ?, ?)`,
+          [existingXp, `xp:migration:v18:${existingXp}`, 'v18', now]
+        )
+      }
+      const historyRows = await query("SELECT COUNT(*) AS total FROM level_history WHERE kind = 'user'")
+      if (Number(historyRows[0]?.total ?? 0) === 0) {
+        await run(
+          `INSERT INTO level_history (kind, level, xp, created_at) VALUES ('user', ?, ?, ?)`,
+          [level, existingXp, now]
+        )
+      }
+    }
+  },
+  {
+    version: 19,
+    name: 'calendar_batch7',
+    statements: [...CALENDAR_BATCH7_STATEMENTS],
+    async run() {
+      // Additive columns on events are added before any index that references them.
+      for (const item of CALENDAR_BATCH7_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of CALENDAR_BATCH7_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
     }
   }
 ]

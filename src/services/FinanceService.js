@@ -4,11 +4,10 @@ import * as accountRepo from 'src/database/repositories/accountRepository'
 import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { useUiStore } from 'src/stores/ui'
-import { XP_REWARDS } from 'src/utils/gamification'
 import { advanceByRecurrence, isValidISO, todayISO } from 'src/utils/dates'
 import { budgetProgress, calculateFinanceSummary, expenseBreakdown, overallBudgetFrom } from 'src/utils/financeCalc'
 import { fromMajor, normalizeCurrency, parseMoney } from 'src/utils/money'
-import { awardXp, evaluateAchievements } from 'src/services/GamificationService'
+import { evaluateAchievements, revokeActivity, trackActivity } from 'src/services/GamificationService'
 import { queueBudgetAutomation } from 'src/services/BudgetAutomation'
 import { getEffectiveBudgets } from 'src/services/RolloverService'
 
@@ -167,9 +166,14 @@ export async function saveTransaction(form, { id = null, idempotencyKey = null }
       })
     }
 
-    if (!existing && !form.parent_id && settingsRef().gamification) {
-      await awardXp(XP_REWARDS.TRANSACTION)
-      await evaluateAchievements()
+    if (!existing && !form.parent_id) {
+      await trackActivity({
+        activityType: 'finance_transaction_created',
+        sourceType: 'transaction',
+        sourceId: txId,
+        title: `Transaction: ${payload.category || type}`
+      })
+      if (settingsRef().gamification) await evaluateAchievements()
     }
 
     uiRef().notify(existing ? 'Transaction updated' : type === 'income' ? 'Income recorded' : 'Expense recorded')
@@ -187,6 +191,11 @@ export async function deleteTransactionById(id) {
       throw new Error(`This entry comes from ${sourceLabel(existing.source_type)}. Reverse it from that feature instead.`)
     }
     await financeRepo.deleteTransaction(id)
+    await revokeActivity({
+      activityType: 'finance_transaction_created',
+      sourceType: 'transaction',
+      sourceId: id
+    })
     await accountRepo.writeAudit('transaction', id, 'deleted', existing.note || existing.category, {
       amount_minor: existing.amount_minor ?? null, type: existing.type
     })
