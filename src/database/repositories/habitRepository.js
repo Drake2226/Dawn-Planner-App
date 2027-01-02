@@ -3,8 +3,13 @@ import { nowISO, updateById } from './helpers'
 
 const HABIT_COLUMNS = [
   'name', 'description', 'category', 'icon', 'color', 'frequency_type', 'schedule_days',
-  'target_frequency', 'reminder_time', 'start_date', 'paused', 'archived'
+  'target_frequency', 'reminder_time', 'start_date', 'paused', 'archived', 'goal_id'
 ]
+
+function normalizeGoalId(value) {
+  const numeric = Number(value)
+  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : null
+}
 
 function serializeHabitData(data) {
   const copy = { ...data }
@@ -13,6 +18,7 @@ function serializeHabitData(data) {
   }
   if (copy.paused !== undefined) copy.paused = copy.paused ? 1 : 0
   if (copy.archived !== undefined) copy.archived = copy.archived ? 1 : 0
+  if (copy.goal_id !== undefined) copy.goal_id = normalizeGoalId(copy.goal_id)
   return copy
 }
 
@@ -34,14 +40,14 @@ export async function createHabit(data) {
   return insert(
     `INSERT INTO habits (
       name, description, category, icon, color, frequency_type, schedule_days, target_frequency,
-      reminder_time, start_date, paused, archived, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      reminder_time, start_date, paused, archived, goal_id, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       clean.name, clean.description ?? '', clean.category ?? 'Health', clean.icon ?? 'sparkles',
       clean.color ?? '#C9EBD9', clean.frequency_type ?? 'daily',
       Array.isArray(data.schedule_days) ? JSON.stringify(data.schedule_days) : (clean.schedule_days ?? '[0,1,2,3,4,5,6]'),
       Number(clean.target_frequency) || 1, clean.reminder_time ?? null, clean.start_date,
-      clean.paused ? 1 : 0, clean.archived ? 1 : 0, now, now
+      clean.paused ? 1 : 0, clean.archived ? 1 : 0, clean.goal_id ?? null, now, now
     ]
   )
 }

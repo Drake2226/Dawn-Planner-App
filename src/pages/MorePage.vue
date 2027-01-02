@@ -85,6 +85,18 @@
           <ChevronRight :size="18" class="muted" />
         </div>
       </ClayCard>
+      <ClayCard padding="sm" interactive role="button" tabindex="0" @click="router.push('/ai/settings')" @keydown.enter="router.push('/ai/settings')">
+        <div class="more-setting-row">
+          <span class="more-tile__icon" style="background: var(--lavender); color: var(--tone-ink)">
+            <Settings2 :size="21" />
+          </span>
+          <div class="grow">
+            <p class="more-tile__title" style="margin-top: 0">Dawn AI settings</p>
+            <p class="more-tile__desc">AI gateway, sharing switches, journal consent, privacy and generated data.</p>
+          </div>
+          <ChevronRight :size="18" class="muted" />
+        </div>
+      </ClayCard>
 
       <!-- Privacy note -->
       <ClayCard padding="sm" class="privacy-card">
@@ -109,8 +121,8 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  Search, Sparkles, ChevronRight, Settings, ShieldCheck, CalendarDays, CalendarRange, BookOpen, Target,
-  Wallet, HeartPulse, Trophy, Bell, Zap, Dumbbell, Utensils, Apple, Pill
+  Search, Sparkles, ChevronRight, Settings, Settings2, ShieldCheck, CalendarDays, CalendarRange, BookOpen, Target,
+  Wallet, HeartPulse, Trophy, Bell, Zap, Dumbbell, Utensils, Apple, Pill, Inbox, Sun, Sprout, NotebookPen, ShoppingBasket
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -134,6 +146,17 @@ const level = computed(() => (progress.value ? levelInfo(progress.value.xp) : nu
 
 const sections = computed(() => [
   {
+    title: 'Dawn AI',
+    items: [
+      { label: 'Dawn AI Hub', desc: 'Ask, command and open every AI feature', icon: Sparkles, bg: '#DCD2FF', to: '/ai', count: 0 },
+      { label: 'Daily Planning', desc: 'Priorities and focus blocks around real commitments', icon: Sun, bg: '#FFC9B5', to: '/ai/daily', count: 0 },
+      { label: 'Budget Intelligence', desc: 'Spending patterns, anomalies and forecasts', icon: Wallet, bg: '#FFE8A8', to: '/ai/budget', count: 0 },
+      { label: 'Habit Intelligence', desc: 'Consistency patterns and goal links', icon: Sprout, bg: '#C9EBD9', to: '/ai/habits', count: 0 },
+      { label: 'Journal Intelligence', desc: 'Consent-first reflections, never diagnoses', icon: NotebookPen, bg: '#F5C9D9', to: '/ai/journal', count: 0 },
+      { label: 'Weekly Life Review', desc: 'Your week compared with real records', icon: CalendarRange, bg: '#C9E1FA', to: '/ai/weekly', count: 0 }
+    ]
+  },
+  {
     title: 'Plan & reflect',
     items: [
       { label: 'Calendar', desc: 'Events, tasks and reminders together', icon: CalendarDays, bg: '#C9E1FA', to: '/calendar', count: (counts.value.events || 0) + (counts.value.tasks || 0) },
@@ -145,7 +168,8 @@ const sections = computed(() => [
   {
     title: 'Productivity',
     items: [
-      { label: 'Productivity Center', desc: 'Focus, matrix, kanban, time blocks, quick tasks', icon: Zap, bg: '#DCD2FF', to: '/productivity', count: 0 }
+      { label: 'Productivity Center', desc: 'Focus, matrix, kanban, time blocks, quick tasks', icon: Zap, bg: '#DCD2FF', to: '/productivity', count: 0 },
+      { label: 'Capture Inbox', desc: 'Unprocessed notes, ideas and captures', icon: Inbox, bg: '#C9E1FA', to: '/inbox', count: counts.value.quick_captures || 0 }
     ]
   },
   {
@@ -161,6 +185,7 @@ const sections = computed(() => [
   {
     title: 'Care & growth',
     items: [
+      { label: 'AI Shopping', desc: 'Nearby stores, price comparison and budget planner', icon: ShoppingBasket, bg: '#C9EBD9', to: '/finance/shopping', count: 0 },
       { label: 'Finance', desc: 'Budgets, spending and savings', icon: Wallet, bg: '#FFE8A8', to: '/finance', count: counts.value.transactions || 0 },
       { label: 'Wellness', desc: 'Water, sleep and mindfulness', icon: HeartPulse, bg: '#F5C9D9', to: '/wellness', count: (counts.value.wellness_logs || 0) + (counts.value.sleep_logs || 0) },
       { label: 'Achievements', desc: 'XP, levels and badges', icon: Trophy, bg: '#DCD2FF', to: '/achievements', count: 0 },

@@ -410,6 +410,18 @@ async function toggleModule(key) {
     }
     if (key === 'gratitude') {
       await saveReminderConfig({ enabled: next })
+    } else if (key !== 'water') {
+      // Stop or restore every scheduled reminder in this module right away.
+      const moduleRows = rows.value.filter(row => row.module === key)
+      if (!next) {
+        for (const row of moduleRows.filter(item => Number(item.enabled))) {
+          await disableRecord(row.id)
+        }
+      } else if (settings.notifications.enabled) {
+        for (const row of moduleRows.filter(item => !Number(item.enabled))) {
+          if (canEnable(row)) await enableRecord(row.id)
+        }
+      }
     }
     await load()
   } catch (err) {

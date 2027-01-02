@@ -33,6 +33,7 @@ export function generatePreview(parsed) {
     priority: parsed.priority || 'medium',
     category: parsed.category || 'Personal',
     recurrence: parsed.recurrence || 'none',
+    tags: Array.isArray(parsed.tags) ? parsed.tags.join(', ') : String(parsed.tags || ''),
     notes: '',
     _parsed: parsed
   }
@@ -66,6 +67,7 @@ export async function createTaskFromInput(parsed, { idempotencyKey = null } = {}
     category: parsed.category || 'Personal',
     recurrence: parsed.recurrence || 'none',
     is_recurring: parsed.recurrence && parsed.recurrence !== 'none',
+    tags: parsed.tags || '',
     notes: parsed.notes || '',
     status: 'pending'
   }

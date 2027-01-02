@@ -10,9 +10,18 @@ import {
   trackActivity
 } from 'src/services/GamificationService'
 import { cancelRecord, scheduleNotification } from 'src/services/NotificationService'
-import { previewConflicts, recheckForTask, acknowledgeConflicts } from 'src/services/ConflictService'
 import {
-  advanceByRecurrence,
+  previewConflicts,
+  recheckRange,
+  acknowledgeConflicts
+} from 'src/services/ConflictService'
+import { calendarAdapter } from 'src/database/repositories/calendarAdapter'
+import {
+  listLocationReminders,
+  deleteLocationReminder
+} from 'src/services/calendarEngine'
+import {
+  addDays,
   combineDateTime,
   diffDays,
   formatTime,
@@ -24,13 +33,19 @@ import {
 import {
   buildRecurringKey,
   DEFAULT_DUPLICATE_WINDOW_MS,
+  DUPLICATE_GUARD_MS,
   findRecentDuplicate,
-  normalizeIdempotencyKey
+  normalizeIdempotencyKey,
+  recentDuplicateCopy
 } from 'src/utils/taskDedupe'
+import {
+  buildTaskPayload,
+  nextRecurringDueDate,
+  normalizeTaskSubtasks,
+  TASK_STATUSES
+} from 'src/utils/taskRules'
 
-const PRIORITIES = ['low', 'medium', 'high', 'urgent']
-const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled']
-const RECURRENCES = ['none', 'daily', 'weekdays', 'weekly', 'monthly']
+const recentDuplicates = new Map()
 
 // Serializes work for one task id so two quick taps cannot both pass a status check.
 const taskLocks = new Map()
@@ -60,82 +75,35 @@ function shiftLocalDateTime(value, days) {
   return toLocalDateTimeInput(parsed)
 }
 
-function normalizeSubtasks(subtasks) {
-  if (!Array.isArray(subtasks)) return undefined
-  return subtasks
-    .map(item => ({
-      title: String(item.title || '').trim(),
-      is_done: Boolean(item.is_done)
-    }))
-    .filter(item => item.title)
-}
-
-function buildTaskData(data, existing = null) {
-  const title = String(data.title || '').trim()
-  if (!title) throw new Error('Task title is required.')
-  const dueDate = data.due_date || existing?.due_date
-  if (!isValidISO(dueDate)) throw new Error('Choose a valid due date.')
-
-  const priority = PRIORITIES.includes(data.priority) ? data.priority : (existing?.priority || 'medium')
-  const status = STATUSES.includes(data.status) ? data.status : (existing?.status || 'pending')
-  let recurrence = RECURRENCES.includes(data.recurrence) ? data.recurrence : (existing?.recurrence || 'none')
-  const isRecurring = data.is_recurring ?? (recurrence !== 'none')
-  if (!isRecurring) recurrence = 'none'
-  else if (recurrence === 'none') recurrence = 'daily'
-
-  const startTime = data.start_time || null
-  const endTime = data.end_time || null
-  if (startTime && endTime && endTime < startTime) {
-    throw new Error('End time must be after the start time.')
+async function attachSubtasks(tasks = []) {
+  const subtasks = await taskRepo.getSubtasksForTasks(tasks.map(task => task.id))
+  const grouped = {}
+  for (const subtask of subtasks) {
+    if (!grouped[subtask.task_id]) grouped[subtask.task_id] = []
+    grouped[subtask.task_id].push(subtask)
   }
-
-  let completedAt = existing?.completed_at ?? null
-  if (status === 'completed' && !completedAt) completedAt = new Date().toISOString()
-  if (status !== 'completed') completedAt = null
-
-  return {
-    title,
-    description: String(data.description ?? existing?.description ?? '').trim(),
-    due_date: dueDate,
-    start_time: startTime,
-    end_time: endTime,
-    priority,
-    category: String(data.category || existing?.category || 'Personal').trim() || 'Personal',
-    color: data.color || existing?.color || '#FFC9B5',
-    status,
-    is_recurring: isRecurring ? 1 : 0,
-    recurrence,
-    reminder_at: data.reminder_at || null,
-    notes: String(data.notes ?? existing?.notes ?? '').trim(),
-    sort_order: data.sort_order !== undefined ? Number(data.sort_order) : existing?.sort_order,
-    completed_at: completedAt,
-    goal_id: data.goal_id !== undefined ? (data.goal_id ? Number(data.goal_id) : null) : (existing?.goal_id ?? null),
-    goal_milestone_id: data.goal_milestone_id !== undefined
-      ? (data.goal_milestone_id ? Number(data.goal_milestone_id) : null)
-      : (existing?.goal_milestone_id ?? null)
-  }
+  return tasks.map(task => ({ ...task, subtasks: grouped[task.id] || [] }))
 }
 
 export async function getDayTasks(date) {
-  const tasks = await taskRepo.listTasksByDate(date)
-  const subtasks = await taskRepo.getSubtasksForTasks(tasks.map(task => task.id))
-  const grouped = {}
-  for (const subtask of subtasks) {
-    if (!grouped[subtask.task_id]) grouped[subtask.task_id] = []
-    grouped[subtask.task_id].push(subtask)
-  }
-  return tasks.map(task => ({ ...task, subtasks: grouped[task.id] || [] }))
+  return attachSubtasks(await taskRepo.listTasksByDate(date))
 }
 
 export async function getTasksWithSubtasksInRange(startDate, endDate) {
-  const tasks = await taskRepo.listTasksInRange(startDate, endDate)
-  const subtasks = await taskRepo.getSubtasksForTasks(tasks.map(task => task.id))
-  const grouped = {}
-  for (const subtask of subtasks) {
-    if (!grouped[subtask.task_id]) grouped[subtask.task_id] = []
-    grouped[subtask.task_id].push(subtask)
-  }
-  return tasks.map(task => ({ ...task, subtasks: grouped[task.id] || [] }))
+  return attachSubtasks(await taskRepo.listTasksInRange(startDate, endDate))
+}
+
+export async function getFilteredTasks(filters = {}) {
+  const rows = await taskRepo.listTasksFiltered({ ...filters, today: filters.today || todayISO() })
+  return attachSubtasks(rows)
+}
+
+export async function getOverdueTasks(today = todayISO()) {
+  return attachSubtasks(await taskRepo.listOverdueTasks(today))
+}
+
+export async function getUpcomingTasks(today = todayISO(), limit = 20) {
+  return attachSubtasks(await taskRepo.listUpcomingTasks(today, limit))
 }
 
 export async function getTaskWithSubtasks(id) {
@@ -200,14 +168,14 @@ async function applyCompletionUnlocked(taskId, completed = true) {
     let nextTaskId = null
     const now = new Date().toISOString()
     const subtasks = await taskRepo.getSubtasks(taskId)
-    const nextOrder = Number(existing.is_recurring) && existing.recurrence !== 'none'
-      ? await taskRepo.nextSortOrder(advanceByRecurrence(existing.due_date, existing.recurrence))
-      : 0
+    const nextDue = Number(existing.is_recurring) && existing.recurrence !== 'none'
+      ? nextRecurringDueDate(existing.due_date, existing.recurrence, { fromDate: todayISO() })
+      : null
+    const nextOrder = nextDue ? await taskRepo.nextSortOrder(nextDue) : 0
 
     await transaction(async () => {
       await taskRepo.setTaskStatus(taskId, 'completed', now)
-      if (Number(existing.is_recurring) && existing.recurrence !== 'none') {
-        const nextDue = advanceByRecurrence(existing.due_date, existing.recurrence)
+      if (Number(existing.is_recurring) && existing.recurrence !== 'none' && nextDue) {
         const nextReminder = existing.reminder_at
           ? shiftLocalDateTime(existing.reminder_at, diffDays(existing.due_date, nextDue))
           : null
@@ -290,7 +258,7 @@ export async function toggleTaskComplete(taskId, completed = null) {
 }
 
 export async function setTaskStatus(taskId, status) {
-  if (!STATUSES.includes(status)) throw new Error('Invalid task status.')
+  if (!TASK_STATUSES.includes(status)) throw new Error('Invalid task status.')
   const existing = await taskRepo.getTask(taskId)
   if (!existing) throw new Error('Task not found.')
   if (status === 'completed') return applyCompletion(taskId, true)
@@ -327,13 +295,20 @@ export async function previewTaskConflicts(form = {}, excludeId = null) {
 
 export async function saveTask(
   data,
-  { id = null, subtasks, idempotencyKey = null, dedupeWindowMs = DEFAULT_DUPLICATE_WINDOW_MS, saveAnyway = false } = {}
+  {
+    id = null,
+    subtasks,
+    idempotencyKey = null,
+    dedupeWindowMs = DEFAULT_DUPLICATE_WINDOW_MS,
+    saveAnyway = false,
+    notify = true
+  } = {}
 ) {
   const previewConflictsList = await previewTaskConflicts(data, id).catch(() => [])
   const existing = id ? await taskRepo.getTask(id) : null
   const ui = uiRef()
-  const payload = buildTaskData(data, existing)
-  const cleanSubtasks = normalizeSubtasks(subtasks)
+  const payload = buildTaskPayload(data, existing)
+  const cleanSubtasks = normalizeTaskSubtasks(subtasks)
   const idemKey = normalizeIdempotencyKey(idempotencyKey)
   let taskId = id
   let shouldComplete = false
@@ -366,7 +341,7 @@ export async function saveTask(
     })
     taskId = created.id
     if (created.duplicate) {
-      ui.notify('That task is already here.', 'info')
+      if (notify) ui.notify('That task is already here.', 'info')
       return taskId
     }
     shouldComplete = payload.status === 'completed'
@@ -393,10 +368,10 @@ export async function saveTask(
   }
 
   // Keep persisted scheduling conflicts and the dashboard in sync with timed tasks.
-  if (previewConflictsList.length && saveAnyway) {
+  const savedTask = await taskRepo.getTask(taskId)
+  if (saveAnyway) {
     try {
-      const savedTask = await taskRepo.getTask(taskId)
-      const fresh = savedTask
+      const fresh = savedTask?.start_time
         ? await previewTaskConflicts({
             title: savedTask.title,
             due_date: savedTask.due_date,
@@ -406,44 +381,104 @@ export async function saveTask(
             status: savedTask.status
           }, savedTask.id).catch(() => [])
         : []
-      await acknowledgeConflicts(fresh.length ? fresh : previewConflictsList, { note: 'Saved scheduled task anyway' })
+      const conflicts = fresh.length ? fresh : previewConflictsList
+      if (conflicts.length) {
+        await acknowledgeConflicts(conflicts, { note: 'Saved scheduled task anyway' })
+      }
     } catch {
       // Conflict history is best-effort.
     }
   }
-  if (data?.start_time || data?.start_at) {
-    try {
-      const savedTask = await taskRepo.getTask(taskId)
-      await recheckForTask(savedTask)
-    } catch (error) {
-      console.warn('[Dawn Planner] Task conflict recheck skipped:', error)
+
+  // Recheck whenever timing is added, changed, removed or moved to another day.
+  const recheckDates = new Set()
+  if (savedTask?.start_time && savedTask.due_date) recheckDates.add(savedTask.due_date)
+  if (existing?.start_time && existing.due_date) recheckDates.add(existing.due_date)
+  const timingTouched = Boolean(
+    data?.start_time || data?.end_time || data?.start_at || data?.end_at ||
+    existing?.start_time
+  )
+  if (timingTouched) {
+    for (const dateValue of recheckDates) {
+      try {
+        await recheckRange({
+          rangeStart: addDays(dateValue, -1),
+          rangeEnd: addDays(dateValue, 1)
+        })
+      } catch (error) {
+        console.warn('[Dawn Planner] Task conflict recheck skipped:', error)
+      }
     }
   }
 
-  ui.notify(existing ? 'Task updated' : 'Task added')
+  if (notify) ui.notify(existing ? 'Task updated' : 'Task added')
   return taskId
 }
 
-export async function deleteTaskById(id) {
+export async function deleteTaskById(id, { notify = true } = {}) {
+  const existing = await taskRepo.getTask(id)
   await cancelRecord('task', id)
   await revokeTaskActivities(id)
+  try {
+    const linked = await listLocationReminders(calendarAdapter, { linkedType: 'task', linkedId: id })
+    for (const reminder of linked) {
+      await deleteLocationReminder(calendarAdapter, reminder.id)
+    }
+  } catch {
+    // Calendar tables may not exist yet on very old databases.
+  }
   await taskRepo.deleteTask(id)
-  uiRef().notify('Task deleted', 'info')
+  if (existing?.due_date) {
+    try {
+      await recheckRange({
+        rangeStart: addDays(existing.due_date, -1),
+        rangeEnd: addDays(existing.due_date, 1)
+      })
+    } catch {
+      // Conflict cleanup is best-effort.
+    }
+  }
+  if (notify) uiRef().notify('Task deleted', 'info')
   uiRef().bump()
 }
 
-export async function duplicateTaskById(id, newDate = null) {
-  const copyId = await taskRepo.duplicateTask(id, newDate)
-  const copy = await taskRepo.getTask(copyId)
-  if (copy?.reminder_at) {
-    if (newDate && newDate !== copy.due_date) {
-      // duplicateTask keeps the original due date unless a new one is provided.
-    }
-    await syncTaskReminder(copy)
+function duplicatedReminder(original, dueDate) {
+  if (!original?.reminder_at) return null
+  let reminder = original.reminder_at
+  if (dueDate && original.due_date && dueDate !== original.due_date) {
+    const shifted = shiftLocalDateTime(reminder, diffDays(original.due_date, dueDate))
+    if (shifted) reminder = shifted
   }
+  const parsed = parseLocalDateTime(reminder)
+  if (!parsed || parsed.getTime() <= Date.now()) return null
+  return reminder
+}
+
+export async function duplicateTaskById(id, newDate = null) {
+  const guardKey = `${id}:${newDate || ''}`
+  const result = await withTaskLock(id, async () => {
+    const previous = recentDuplicateCopy(recentDuplicates.get(guardKey))
+    if (previous !== null && await taskRepo.getTask(previous)) {
+      return { copyId: previous, reused: true }
+    }
+    const original = await taskRepo.getTask(id)
+    if (!original) throw new Error('Task not found.')
+    const dueDate = newDate || original.due_date
+    const reminderAt = duplicatedReminder(original, dueDate)
+    const nextCopyId = await taskRepo.duplicateTask(id, newDate, { reminderAt })
+    const now = Date.now()
+    recentDuplicates.set(guardKey, { at: now, copyId: nextCopyId })
+    for (const [key, entry] of recentDuplicates) {
+      if (now - entry.at > DUPLICATE_GUARD_MS) recentDuplicates.delete(key)
+    }
+    return { copyId: nextCopyId, reused: false }
+  })
+  if (result.reused) return result.copyId
+  const copy = await taskRepo.getTask(result.copyId)
+  if (copy) await syncTaskReminder(copy)
   uiRef().notify('Task duplicated')
   uiRef().bump()
-  return copyId
+  return result.copyId
 }
 
 export async function moveIncompleteTasks(fromDate, toDate) {
@@ -484,6 +519,94 @@ export async function toggleSubtask(subtask) {
 export async function deleteSubtask(id) {
   await taskRepo.deleteSubtask(id)
   uiRef().bump()
+}
+
+export async function updateTaskClassification(taskId, { is_urgent, is_important } = {}) {
+  const existing = await taskRepo.getTask(taskId)
+  if (!existing) throw new Error('Task not found.')
+  const urgent = is_urgent === undefined ? existing.is_urgent : (is_urgent ? 1 : 0)
+  const important = is_important === undefined ? existing.is_important : (is_important ? 1 : 0)
+  await saveTask(
+    {
+      ...existing,
+      title: existing.title,
+      due_date: existing.due_date,
+      is_urgent: urgent,
+      is_important: important
+    },
+    { id: taskId, notify: false }
+  )
+  return taskRepo.getTask(taskId)
+}
+
+function uniqueTaskIds(ids = []) {
+  const source = Array.isArray(ids) ? ids : [ids]
+  return [...new Set(source.map(Number).filter(id => Number.isInteger(id) && id > 0))]
+}
+
+export async function bulkCompleteTasks(ids = []) {
+  const list = uniqueTaskIds(ids)
+  let completed = 0
+  for (const id of list) {
+    const task = await taskRepo.getTask(id)
+    if (!task || task.status === 'completed') continue
+    await applyCompletion(id, true)
+    completed += 1
+  }
+  if (completed) {
+    uiRef().notify(`${completed} ${completed === 1 ? 'task' : 'tasks'} completed`)
+  }
+  return completed
+}
+
+export async function bulkDeleteTasks(ids = []) {
+  const list = uniqueTaskIds(ids)
+  let deleted = 0
+  for (const id of list) {
+    if (!(await taskRepo.getTask(id))) continue
+    await deleteTaskById(id, { notify: false })
+    deleted += 1
+  }
+  if (deleted) {
+    uiRef().notify(`${deleted} ${deleted === 1 ? 'task' : 'tasks'} deleted`, 'info')
+  }
+  return deleted
+}
+
+export async function bulkMoveTasks(ids = [], toDate) {
+  if (!isValidISO(toDate)) throw new Error('Choose a valid date.')
+  const list = uniqueTaskIds(ids)
+  let moved = 0
+  for (const id of list) {
+    const task = await taskRepo.getTask(id)
+    if (!task || ['completed', 'cancelled'].includes(task.status)) continue
+    const reminderAt = duplicatedReminder(task, toDate)
+    await saveTask(
+      { ...task, due_date: toDate, reminder_at: reminderAt || '' },
+      { id, notify: false }
+    )
+    moved += 1
+  }
+  if (moved) {
+    uiRef().notify(`${moved} ${moved === 1 ? 'task' : 'tasks'} moved`)
+  }
+  return moved
+}
+
+export async function bulkUpdateTasks(ids = [], changes = {}) {
+  const list = uniqueTaskIds(ids)
+  if (!list.length) return 0
+  let updated = 0
+  for (const id of list) {
+    const task = await taskRepo.getTask(id)
+    if (!task) continue
+    await saveTask({ ...task, ...changes }, { id, notify: false })
+    updated += 1
+  }
+  if (updated) {
+    uiRef().notify(`${updated} ${updated === 1 ? 'task' : 'tasks'} updated`)
+  }
+  return updated
 }
 
 export async function getCompletedHistory(limit = 20, offset = 0) {

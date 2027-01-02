@@ -7,7 +7,7 @@ import {
   startOfMonth,
   startOfWeek,
   todayISO
-} from './dates'
+} from './dates.js'
 
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
 

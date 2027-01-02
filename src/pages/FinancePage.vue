@@ -318,6 +318,36 @@
       <section v-else-if="activeTab === 'Insights'" class="tab-section">
         <BudgetInsights :month="selectedMonth" />
       </section>
+
+      <!-- AI SHOPPING INTELLIGENCE -->
+      <section v-else-if="activeTab === 'AI Shopping'" class="tab-section">
+        <ClayCard padding="lg" class="shopping-entry">
+          <div class="row-start" style="gap: 11px">
+            <span class="icon-bubble" style="background: var(--mint); color: var(--tone-ink); flex-shrink: 0">
+              <ShoppingBasket :size="22" />
+            </span>
+            <div class="grow">
+              <p class="eyebrow">Finance → AI Shopping Intelligence</p>
+              <h2 class="section-title" style="margin-top: 2px">Plan smarter shopping around real prices and your budget</h2>
+              <p class="tiny" style="margin-top: 5px; line-height: 1.55">
+                Discover nearby Puregold, Robinsons Supermarket, SM Supermarket and other grocery branches with OpenStreetMap, compare available actual price observations, build grocery and shopping plans with Dawn AI, save lists and carts, track prices, and record an expense in Finance only after you confirm a purchase.
+              </p>
+              <div class="row-center" style="gap: 7px; flex-wrap: wrap; margin-top: 10px">
+                <span class="badge badge--mint">Grocery price comparison</span>
+                <span class="badge badge--butter">Budget optimizer</span>
+                <span class="badge badge--sky">Lists, cart &amp; history</span>
+                <span class="badge badge--pastel">Price alerts</span>
+              </div>
+            </div>
+          </div>
+          <div class="row-center" style="gap: 8px; flex-wrap: wrap; margin-top: 13px">
+            <button type="button" class="btn btn-primary" @click="router.push('/finance/shopping')">
+              <ShoppingBasket :size="16" /> Open AI Shopping Intelligence
+            </button>
+            <span class="tiny">Planned carts never become expenses until you confirm a purchase.</span>
+          </div>
+        </ClayCard>
+      </section>
     </template>
 
     <!-- Transaction editor -->
@@ -386,7 +416,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Plus, ChevronLeft, ChevronRight, PieChart, PiggyBank, Pencil, Trash2, ReceiptText, Wallet, Search,
-  Landmark, Repeat, Scale, TrendingUp, ScanLine, RotateCcw, Calculator
+  Landmark, Repeat, Scale, TrendingUp, ScanLine, RotateCcw, Calculator, ShoppingBasket
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -420,7 +450,8 @@ const moneyToolGroups = [
     tools: [
       { path: '/finance/bills', name: 'Recurring Bills', shortName: 'Bills', icon: ReceiptText, tone: 'butter' },
       { path: '/finance/subscriptions', name: 'Subscriptions', shortName: 'Subscriptions', icon: Repeat, tone: 'lavender' },
-      { path: '/finance/receipts', name: 'Receipt Scanner', shortName: 'Receipts', icon: ScanLine, tone: 'butter' }
+      { path: '/finance/receipts', name: 'Receipt Scanner', shortName: 'Receipts', icon: ScanLine, tone: 'butter' },
+      { path: '/finance/shopping', name: 'AI Shopping Intelligence', shortName: 'AI Shopping', icon: ShoppingBasket, tone: 'mint' }
     ]
   },
   {
@@ -443,7 +474,7 @@ const moneyToolGroups = [
   }
 ]
 
-const tabOptions = ['Overview', 'Transactions', 'Budgets', 'Savings', 'Insights']
+const tabOptions = ['Overview', 'Transactions', 'Budgets', 'Savings', 'Insights', 'AI Shopping']
 const activeTab = ref('Overview')
 const selectedMonth = ref(todayISO().slice(0, 7))
 const loading = ref(true)

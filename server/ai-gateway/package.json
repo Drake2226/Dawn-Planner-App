@@ -1,0 +1,13 @@
+{
+  "name": "dawn-ai-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reference server-side AI gateway for Dawn Planner. Holds provider credentials; Dawn Planner never does.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

@@ -205,6 +205,23 @@ export function formatDisplayDate(iso, dateFormat = 'DD/MM/YYYY') {
   }
 }
 
+export function formatDateRange(startISO, endISO, dateFormat = 'DD/MM/YYYY') {
+  const start = formatDisplayDate(startISO, dateFormat)
+  const end = formatDisplayDate(endISO, dateFormat)
+  if (start && end) return `${start} – ${end}`
+  return start || end
+}
+
+export function formatMonthLabel(monthValue, style = 'long') {
+  const text = String(monthValue || '')
+  const d = parseISO(`${text}-01`)
+  if (Number.isNaN(d.getTime())) return text
+  return d.toLocaleDateString('en-US', {
+    month: style === 'short' ? 'short' : 'long',
+    year: 'numeric'
+  })
+}
+
 export function formatLongDate(iso, includeWeekday = true) {
   const d = parseISO(iso)
   if (Number.isNaN(d.getTime())) return ''

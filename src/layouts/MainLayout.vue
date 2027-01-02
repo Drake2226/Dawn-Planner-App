@@ -48,6 +48,7 @@
       </template>
 
       <QuickAddSheet />
+      <CommandCenter />
       <ToastHost />
       <GamificationCelebration />
     </q-page-container>
@@ -64,6 +65,7 @@ import { Plus, Database, RotateCw } from 'lucide-vue-next'
 import LoadingScreen from 'src/components/LoadingScreen.vue'
 import BottomNav from 'src/components/BottomNav.vue'
 import QuickAddSheet from 'src/components/QuickAddSheet.vue'
+import CommandCenter from 'src/components/CommandCenter.vue'
 import ToastHost from 'src/components/ToastHost.vue'
 import AppLock from 'src/components/AppLock.vue'
 import GamificationCelebration from 'src/components/gamification/GamificationCelebration.vue'
@@ -114,7 +116,33 @@ const FAB_TYPES = {
   journal: 'journal',
   more: 'task',
   calendar: 'event',
-  finance: 'expense'
+  finance: 'expense',
+  inbox: 'note'
+}
+
+function isEditableTarget(target) {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
+function onGlobalShortcut(event) {
+  // Desktop shortcuts must never interrupt typing in fields or editors.
+  if (isEditableTarget(event.target)) return
+  const key = String(event.key || '').toLowerCase()
+  const mod = event.ctrlKey || event.metaKey
+  if (mod && !event.shiftKey && !event.altKey && key === 'k') {
+    event.preventDefault()
+    ui.toggleCommandCenter()
+    return
+  }
+  if ((event.altKey && !mod && key === 'q') || (mod && event.shiftKey && event.code === 'Space')) {
+    event.preventDefault()
+    ui.openCommandCenter()
+    ui.closeCommandCenter()
+    const type = FAB_TYPES[String(route.name || 'home')] || 'task'
+    ui.quickAdd(type)
+  }
 }
 
 const BOOT_MIN_MS = 1400
@@ -252,6 +280,7 @@ onMounted(async () => {
   bootHoldTimer = setTimeout(() => {
     bootMinDone.value = true
   }, BOOT_MIN_MS)
+  document.addEventListener('keydown', onGlobalShortcut)
   if (!Capacitor.isNativePlatform()) {
     document.addEventListener('visibilitychange', onVisibilityChange)
     return
@@ -293,6 +322,7 @@ onBeforeUnmount(() => {
   clearTimeout(bootHoldTimer)
   clearTimeout(graceTimer)
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  document.removeEventListener('keydown', onGlobalShortcut)
   for (const nativeListener of nativeListeners) {
     try {
       nativeListener.remove()

@@ -41,16 +41,22 @@ export async function clearAllTables() {
 }
 
 export async function restoreDatabaseRows(payload) {
-  const tables = payload.tables
+  return restoreSelectedTables(payload, TABLE_NAMES)
+}
+
+// Replaces only the chosen tables. Other tables keep their current data.
+export async function restoreSelectedTables(payload, selectedTables = TABLE_NAMES) {
+  const tables = payload?.tables || {}
+  const selected = TABLE_NAMES.filter(table => selectedTables.includes(table))
   const items = []
   const counts = {}
 
   // Delete children before parents.
-  for (const table of [...TABLE_NAMES].reverse()) {
+  for (const table of [...selected].reverse()) {
     items.push({ statement: `DELETE FROM "${table}"`, values: [] })
   }
 
-  for (const table of TABLE_NAMES) {
+  for (const table of selected) {
     const rows = Array.isArray(tables[table]) ? tables[table] : []
     counts[table] = rows.length
     if (!rows.length) continue

@@ -2,11 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEFAULT_DUPLICATE_WINDOW_MS,
+  DUPLICATE_GUARD_MS,
   buildRecurringKey,
   findRecentDuplicate,
   newTaskKey,
   normalizeIdempotencyKey,
   normalizeTitle,
+  recentDuplicateCopy,
   taskFingerprint
 } from '../../src/utils/taskDedupe.js'
 
@@ -66,6 +68,19 @@ test('recent duplicate finds a matching task only inside the window', () => {
   assert.equal(findRecentDuplicate([], candidate, { now }), null)
   assert.equal(findRecentDuplicate(null, candidate, { now }), null)
   assert.equal(findRecentDuplicate([fresh], { ...candidate, title: '   ' }, { now }), null)
+})
+
+test('recent duplicate copy guards a double tap for two seconds', () => {
+  assert.equal(DUPLICATE_GUARD_MS, 2000)
+  const now = 10_000
+  assert.equal(recentDuplicateCopy({ at: now - 500, copyId: 22 }, now), 22)
+  assert.equal(recentDuplicateCopy({ at: now, copyId: 0 }, now), 0)
+  assert.equal(recentDuplicateCopy({ at: now - 2001, copyId: 22 }, now), null)
+  assert.equal(recentDuplicateCopy({ at: now + 1, copyId: 22 }, now), null)
+  assert.equal(recentDuplicateCopy({ at: now, copyId: null }, now), null)
+  assert.equal(recentDuplicateCopy({ at: now }, now), null)
+  assert.equal(recentDuplicateCopy(null, now), null)
+  assert.equal(recentDuplicateCopy(undefined, now), null)
 })
 
 test('duplicate window default is five seconds', () => {

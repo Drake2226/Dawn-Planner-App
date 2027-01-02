@@ -14,6 +14,13 @@ const routes = [
       { path: 'journal/photo', name: 'journal-photo', component: () => import('pages/PhotoJournalPage.vue'), meta: { title: 'Photo Journal', nav: 'journal' } },
       { path: 'journal/guided', name: 'journal-guided', component: () => import('pages/GuidedJournalPage.vue'), meta: { title: 'Guided Journaling', nav: 'journal' } },
       { path: 'journal/gratitude', name: 'journal-gratitude', component: () => import('pages/GratitudeJournalPage.vue'), meta: { title: 'Gratitude Journal', nav: 'journal' } },
+      { path: 'ai', name: 'ai', component: () => import('pages/ai/DawnAiPage.vue'), meta: { title: 'Dawn AI', nav: 'more' } },
+      { path: 'ai/daily', name: 'ai-daily', component: () => import('pages/ai/DailyPlanPage.vue'), meta: { title: 'Daily Planning', nav: 'more' } },
+      { path: 'ai/budget', name: 'ai-budget', component: () => import('pages/ai/BudgetIntelligencePage.vue'), meta: { title: 'Budget Intelligence', nav: 'more' } },
+      { path: 'ai/habits', name: 'ai-habits', component: () => import('pages/ai/HabitIntelligencePage.vue'), meta: { title: 'Habit Intelligence', nav: 'more' } },
+      { path: 'ai/journal', name: 'ai-journal', component: () => import('pages/ai/JournalIntelligencePage.vue'), meta: { title: 'Journal Intelligence', nav: 'more' } },
+      { path: 'ai/weekly', name: 'ai-weekly', component: () => import('pages/ai/WeeklyReviewPage.vue'), meta: { title: 'Weekly Life Review', nav: 'more' } },
+      { path: 'ai/settings', name: 'ai-settings', component: () => import('pages/ai/AiSettingsPage.vue'), meta: { title: 'AI Settings', nav: 'more' } },
       { path: 'more', name: 'more', component: () => import('pages/MorePage.vue'), meta: { title: 'More', nav: 'more' } },
       { path: 'calendar', name: 'calendar', component: () => import('pages/CalendarPage.vue'), meta: { title: 'Calendar', nav: 'more' } },
       { path: 'calendar/settings', name: 'calendar-settings', component: () => import('pages/CalendarSettingsPage.vue'), meta: { title: 'Calendar Settings', nav: 'more' } },
@@ -29,6 +36,7 @@ const routes = [
       { path: 'finance/receipts', name: 'finance-receipts', component: () => import('pages/ReceiptsPage.vue'), meta: { title: 'Receipt Scanner', nav: 'more' } },
       { path: 'finance/rollover', name: 'finance-rollover', component: () => import('pages/RolloverPage.vue'), meta: { title: 'Budget Rollover', nav: 'more' } },
       { path: 'finance/simulator', name: 'finance-simulator', component: () => import('pages/SimulatorPage.vue'), meta: { title: 'Financial Simulator', nav: 'more' } },
+      { path: 'finance/shopping', name: 'finance-shopping', component: () => import('pages/ShoppingIntelligencePage.vue'), meta: { title: 'AI Shopping Intelligence', nav: 'more' } },
       { path: 'reading', name: 'reading', component: () => import('pages/ReadingPage.vue'), meta: { title: 'Reading', nav: 'more' } },
       { path: 'goals', name: 'goals', component: () => import('pages/GoalsPage.vue'), meta: { title: 'Goals', nav: 'more' } },
       { path: 'wellness', name: 'wellness', component: () => import('pages/WellnessPage.vue'), meta: { title: 'Wellness', nav: 'more' } },
@@ -41,7 +49,9 @@ const routes = [
       { path: 'reminders', name: 'reminders', component: () => import('pages/RemindersPage.vue'), meta: { title: 'Reminders', nav: 'more' } },
       { path: 'settings', name: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { title: 'Settings', nav: 'more' } },
       { path: 'search', name: 'search', component: () => import('pages/SearchPage.vue'), meta: { title: 'Search', nav: 'more' } },
-      { path: 'productivity', name: 'productivity', component: () => import('pages/ProductivityPage.vue'), meta: { title: 'Productivity Center', nav: 'more' } }
+      { path: 'productivity', name: 'productivity', component: () => import('pages/ProductivityPage.vue'), meta: { title: 'Productivity Center', nav: 'more' } },
+      { path: 'inbox', name: 'inbox', component: () => import('pages/QuickCaptureInboxPage.vue'), meta: { title: 'Capture Inbox', nav: 'more' } },
+      { path: 'export', name: 'export', component: () => import('pages/ExportPage.vue'), meta: { title: 'Data Export', nav: 'more' } }
     ]
   },
   { path: '/:catchAll(.*)*', redirect: '/' }

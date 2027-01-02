@@ -6,6 +6,57 @@ export function isNativePlatform() {
   return Capacitor.isNativePlatform()
 }
 
+function base64ToBytes(base64) {
+  const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '')
+  if (typeof atob === 'function') {
+    const binary = atob(clean)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+    return bytes
+  }
+  // Node fallback for tests/tools.
+  if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(clean, 'base64'))
+  throw new Error('This device cannot decode the file.')
+}
+
+// Downloads or shares a file already encoded as base64 (PDF, XLSX, CSV, JSON, ICS).
+export async function saveBase64File(filename, base64, mimeType = 'application/octet-stream') {
+  const clean = String(base64 || '').replace(/^data:[^;]+;base64,/, '')
+  if (!clean) throw new Error('There is no file data to save.')
+  if (isNativePlatform()) {
+    const result = await Filesystem.writeFile({
+      path: filename,
+      data: clean,
+      directory: Directory.Cache,
+      recursive: true
+    })
+    try {
+      await Share.share({
+        title: filename,
+        text: 'Dawn Planner export',
+        url: result.uri,
+        dialogTitle: 'Save or share your export'
+      })
+    } catch {
+      // The file stays in the app cache if the share sheet is dismissed.
+    }
+    return { uri: result.uri, shared: true }
+  }
+
+  const bytes = base64ToBytes(clean)
+  const blob = new Blob([bytes], { type: mimeType || 'application/octet-stream' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+  return { downloaded: true }
+}
+
 export async function saveTextFile(filename, content, mimeType = 'application/json') {
   if (isNativePlatform()) {
     const result = await Filesystem.writeFile({

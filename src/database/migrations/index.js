@@ -27,11 +27,29 @@ import {
   CALENDAR_BATCH7_INDEX_STATEMENTS,
   CALENDAR_BATCH7_STATEMENTS
 } from 'src/database/schema/calendarBatch7Schema'
+import {
+  EXPERIENCE_BATCH8_INDEX_STATEMENTS,
+  EXPERIENCE_BATCH8_STATEMENTS
+} from 'src/database/schema/experienceBatch8Schema'
+import {
+  AI_BATCH9_ALTERS,
+  AI_BATCH9_INDEX_STATEMENTS,
+  AI_BATCH9_STATEMENTS
+} from 'src/database/schema/aiBatch9Schema'
+import {
+  DEFAULT_SHOPPING_CATEGORIES,
+  ESTABLISHMENT_CATEGORIES,
+  SHOPPING_BATCH10_INDEX_STATEMENTS,
+  SHOPPING_BATCH10_STATEMENTS
+} from 'src/database/schema/shoppingBatch10Schema'
 import { REWARD_CATALOG } from 'src/utils/gamification/catalog'
 import { levelFromXp } from 'src/utils/gamification/progression'
 import {
+  DEFAULT_TASK_CATEGORIES,
   TASK_BATCH1_ALTERS,
-  TASK_BATCH1_INDEX_STATEMENTS
+  TASK_BATCH1_INDEX_STATEMENTS,
+  TASK_FOUNDATION_BATCH1_ALTERS,
+  TASK_FOUNDATION_BATCH1_INDEX_STATEMENTS
 } from 'src/database/schema/taskSchema'
 import {
   JOURNAL_BATCH3_ALTERS,
@@ -484,6 +502,99 @@ export const migrations = [
       }
       for (const statement of CALENDAR_BATCH7_INDEX_STATEMENTS) {
         await execute(statement)
+      }
+    }
+  },
+  {
+    version: 20,
+    name: 'experience_batch8',
+    statements: [...EXPERIENCE_BATCH8_STATEMENTS],
+    async run() {
+      for (const statement of EXPERIENCE_BATCH8_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+      const now = new Date().toISOString()
+      await run(
+        `INSERT OR IGNORE INTO backup_schedule (id, frequency, enabled, retention_count, last_status, last_error, updated_at)
+         VALUES (1, 'manual', 0, 5, '', '', ?)`,
+        [now]
+      )
+    }
+  },
+  {
+    version: 21,
+    name: 'task_foundation_batch1_completion',
+    statements: [],
+    async run() {
+      // Additive task tags column and query indexes for filters and reminders.
+      for (const item of TASK_FOUNDATION_BATCH1_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of TASK_FOUNDATION_BATCH1_INDEX_STATEMENTS) {
+        await execute(statement)
+      }
+      const now = new Date().toISOString()
+      for (const category of DEFAULT_TASK_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO categories (type, name, color, icon, is_default, created_at, updated_at)
+           VALUES ('task', ?, ?, ?, 1, ?, ?)`,
+          [category.name, category.color, category.icon, now, now]
+        )
+      }
+    }
+  },
+  {
+    version: 22,
+    name: 'dawn_ai_batch9',
+    statements: [],
+    async run() {
+      // Additive habit -> goal link for measurable habit intelligence.
+      for (const item of AI_BATCH9_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of AI_BATCH9_STATEMENTS) await execute(statement)
+      for (const statement of AI_BATCH9_INDEX_STATEMENTS) await execute(statement)
+      const now = new Date().toISOString()
+      await run(
+        `INSERT OR IGNORE INTO ai_preferences (id, updated_at) VALUES (1, ?)`,
+        [now]
+      )
+      await run(
+        `INSERT INTO ai_providers
+          (name, provider_type, endpoint, model, capabilities, enabled, is_default, priority, timeout_ms, max_retries, test_status, created_at, updated_at)
+         SELECT 'Dawn AI Gateway', 'gateway', '', 'default', '{"structured":true,"vision":false}', 0, 1, 0, 20000, 1, 'untested', ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM ai_providers)`,
+        [now, now]
+      )
+    }
+  },
+  {
+    version: 23,
+    name: 'dawn_shopping_batch10',
+    statements: [],
+    async run() {
+      for (const statement of SHOPPING_BATCH10_STATEMENTS) await execute(statement)
+      for (const statement of SHOPPING_BATCH10_INDEX_STATEMENTS) await execute(statement)
+      const now = new Date().toISOString()
+      for (const item of ESTABLISHMENT_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO grocery_establishment_categories (key, label, color, sort_order) VALUES (?, ?, ?, ?)`,
+          [item.key, item.label, item.color, item.sort_order]
+        )
+      }
+      for (const category of DEFAULT_SHOPPING_CATEGORIES) {
+        await run(
+          `INSERT OR IGNORE INTO shopping_categories
+            (slug, name, parent_slug, icon, color, sort_order, is_default, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+          [category.slug, category.name, category.parent_slug, category.icon, category.color, category.sort_order, now, now]
+        )
       }
     }
   }

@@ -27,9 +27,30 @@ import {
   TRANSACTIONS_V6_REBUILD
 } from '../../src/database/schema/financeSchema.js'
 import {
+  DEFAULT_TASK_CATEGORIES,
   TASK_BATCH1_ALTERS,
-  TASK_BATCH1_INDEX_STATEMENTS
+  TASK_BATCH1_INDEX_STATEMENTS,
+  TASK_FOUNDATION_BATCH1_ALTERS,
+  TASK_FOUNDATION_BATCH1_INDEX_STATEMENTS
 } from '../../src/database/schema/taskSchema.js'
+import {
+  EXPERIENCE_BATCH8_INDEX_STATEMENTS,
+  EXPERIENCE_BATCH8_STATEMENTS,
+  EXPERIENCE_BATCH8_TABLE_NAMES
+} from '../../src/database/schema/experienceBatch8Schema.js'
+import {
+  AI_BATCH9_ALTERS,
+  AI_BATCH9_INDEX_STATEMENTS,
+  AI_BATCH9_STATEMENTS,
+  AI_BATCH9_TABLE_NAMES
+} from '../../src/database/schema/aiBatch9Schema.js'
+import {
+  DEFAULT_SHOPPING_CATEGORIES,
+  ESTABLISHMENT_CATEGORIES,
+  SHOPPING_BATCH10_INDEX_STATEMENTS,
+  SHOPPING_BATCH10_STATEMENTS,
+  SHOPPING_BATCH10_TABLE_NAMES
+} from '../../src/database/schema/shoppingBatch10Schema.js'
 import {
   JOURNAL_BATCH3_ALTERS,
   JOURNAL_BATCH3_INDEX_STATEMENTS,
@@ -139,7 +160,7 @@ function seedLegacyV5(db) {
   )
 }
 
-test('migrations 6-19 preserve legacy data and add the complete finance, journal, task, wellness, growth, gamification and calendar schema', async () => {
+test('migrations 6-21 preserve legacy data and add the complete finance, journal, task, wellness, growth, gamification and calendar schema', async () => {
   const SQL = await initSqlJs()
   const db = new SQL.Database()
   try {
@@ -1034,6 +1055,55 @@ test('migrations 6-19 preserve legacy data and add the complete finance, journal
     for (const statement of CALENDAR_BATCH7_INDEX_STATEMENTS) db.run(statement)
     db.run('PRAGMA user_version = 19')
 
+    // Migration 20: experience batch 8 (dashboard layouts, quick captures,
+    // command/export/backup metadata, schedules and restore log).
+    for (const statement of EXPERIENCE_BATCH8_STATEMENTS) db.run(statement)
+    for (const statement of EXPERIENCE_BATCH8_INDEX_STATEMENTS) db.run(statement)
+    db.run(
+      `INSERT INTO backup_schedule (id, frequency, enabled, retention_count, last_status, last_error, updated_at)
+       VALUES (1, 'manual', 0, 5, '', '', ?)`,
+      [NOW]
+    )
+    db.run('PRAGMA user_version = 20')
+
+    // Migration 21: task foundation completion (additive tags column, task
+    // query indexes, and default task categories). Existing tasks default to ''.
+    const completionColumns = new Set(rowsOf(db, 'PRAGMA table_info(tasks)').map(row => row.name))
+    assert.ok(!completionColumns.has('tags'), 'tags column is added only by migration 21')
+    for (const item of TASK_FOUNDATION_BATCH1_ALTERS) {
+      if (!completionColumns.has(item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        completionColumns.add(item.column)
+      }
+    }
+    for (const statement of TASK_FOUNDATION_BATCH1_INDEX_STATEMENTS) db.run(statement)
+    for (const category of DEFAULT_TASK_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO categories (type, name, color, icon, is_default, created_at, updated_at)
+         VALUES ('task', ?, ?, ?, 1, ?, ?)`,
+        [category.name, category.color, category.icon, NOW, NOW]
+      )
+    }
+    db.run('PRAGMA user_version = 21')
+
+    const migratedTask = rowsOf(db, 'SELECT * FROM tasks WHERE id = 1')[0]
+    assert.equal(migratedTask.tags, '', 'legacy tasks receive the empty tags default')
+    const completionTaskIndexes = rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks'").map(row => row.name)
+    for (const indexName of ['idx_tasks_category', 'idx_tasks_completed_at', 'idx_tasks_status_due', 'idx_tasks_reminder_at']) {
+      assert.ok(completionTaskIndexes.includes(indexName), `missing task index ${indexName}`)
+    }
+    const taskCategories = rowsOf(db, "SELECT name, color, icon, is_default FROM categories WHERE type = 'task' ORDER BY id")
+    assert.deepEqual(
+      taskCategories.map(row => row.name),
+      DEFAULT_TASK_CATEGORIES.map(category => category.name)
+    )
+    for (const row of taskCategories) {
+      assert.equal(Number(row.is_default), 1)
+      const expected = DEFAULT_TASK_CATEGORIES.find(category => category.name === row.name)
+      assert.equal(row.color, expected.color)
+      assert.equal(row.icon, expected.icon)
+    }
+
     const migratedEvent = rowsOf(db, 'SELECT * FROM events WHERE id = 1')[0]
     assert.ok(migratedEvent, 'legacy event was preserved')
     assert.equal(migratedEvent.title, 'Legacy event')
@@ -1105,7 +1175,150 @@ test('migrations 6-19 preserve legacy data and add the complete finance, journal
       )
     })
 
-    assert.equal(SCHEMA_VERSION, 19)
+    // Migration 22: Dawn AI batch 9 (AI preferences, provider metadata,
+    // insights, actions, plans, reviews, exclusions, usage, jobs and habits.goal_id).
+    const habitColumns = new Set(rowsOf(db, 'PRAGMA table_info(habits)').map(row => row.name))
+    assert.ok(!habitColumns.has('goal_id'), 'habits.goal_id is added only by migration 22')
+    for (const item of AI_BATCH9_ALTERS) {
+      if (item.table === 'habits' && !habitColumns.has(item.column)) {
+        db.run(`ALTER TABLE habits ADD COLUMN ${item.column} ${item.definition}`)
+        habitColumns.add(item.column)
+      }
+    }
+    for (const statement of AI_BATCH9_STATEMENTS) db.run(statement)
+    for (const statement of AI_BATCH9_INDEX_STATEMENTS) db.run(statement)
+    db.run('INSERT OR IGNORE INTO ai_preferences (id, updated_at) VALUES (1, ?)', [NOW])
+    db.run(
+      `INSERT INTO ai_providers
+        (name, provider_type, endpoint, model, capabilities, enabled, is_default, priority, timeout_ms, max_retries, test_status, created_at, updated_at)
+       SELECT 'Dawn AI Gateway', 'gateway', '', 'default', '{"structured":true,"vision":false}', 0, 1, 0, 20000, 1, 'untested', ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM ai_providers)`,
+      [NOW, NOW]
+    )
+    db.run('PRAGMA user_version = 22')
+
+    const migratedHabitColumns = rowsOf(db, 'PRAGMA table_info(habits)').map(row => row.name)
+    assert.ok(migratedHabitColumns.includes('goal_id'), 'habits.goal_id should exist after migration 22')
+    for (const table of AI_BATCH9_TABLE_NAMES) {
+      assert.ok(TABLE_NAMES.includes(table), `${table} should be in backup TABLE_NAMES`)
+    }
+    const aiPrefs = rowsOf(db, 'SELECT * FROM ai_preferences WHERE id = 1')[0]
+    assert.ok(aiPrefs, 'default ai_preferences row should be seeded')
+    assert.equal(aiPrefs.ai_enabled, 1)
+    assert.equal(aiPrefs.journal_analysis_enabled, 0, 'journal analysis is off by default')
+    assert.equal(aiPrefs.journal_emotion_analysis_enabled, 0, 'emotion/theme consent is off by default')
+    assert.equal(aiPrefs.share_journal, 0, 'journal sharing is off by default')
+    const aiProviders = rowsOf(db, 'SELECT * FROM ai_providers ORDER BY id')
+    assert.equal(aiProviders.length, 1, 'one default gateway metadata row should be seeded')
+    assert.equal(aiProviders[0].enabled, 0, 'seeded gateway row is disabled')
+    assert.equal(aiProviders[0].is_default, 1)
+    const aiProviderColumns = rowsOf(db, 'PRAGMA table_info(ai_providers)').map(row => row.name)
+    for (const secretLike of ['api_key', 'apikey', 'token', 'secret', 'password']) {
+      assert.ok(!aiProviderColumns.includes(secretLike), `ai_providers must not store ${secretLike}`)
+    }
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO ai_actions (action_type, idempotency_key, created_at, updated_at) VALUES ('create_task', 'dup-key', ?, ?)`,
+        [NOW, NOW]
+      )
+      db.run(
+        `INSERT INTO ai_actions (action_type, idempotency_key, created_at, updated_at) VALUES ('create_task', 'dup-key', ?, ?)`,
+        [NOW, NOW]
+      )
+    })
+    assert.equal(rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'ai_actions'").length > 0, true)
+
+    // Migration 23: AI shopping, grocery price comparison and budget intelligence.
+    for (const statement of SHOPPING_BATCH10_STATEMENTS) db.run(statement)
+    for (const statement of SHOPPING_BATCH10_INDEX_STATEMENTS) db.run(statement)
+    for (const item of ESTABLISHMENT_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO grocery_establishment_categories (key, label, color, sort_order) VALUES (?, ?, ?, ?)`,
+        [item.key, item.label, item.color, item.sort_order]
+      )
+    }
+    for (const category of DEFAULT_SHOPPING_CATEGORIES) {
+      db.run(
+        `INSERT OR IGNORE INTO shopping_categories
+          (slug, name, parent_slug, icon, color, sort_order, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        [category.slug, category.name, category.parent_slug, category.icon, category.color, category.sort_order, NOW, NOW]
+      )
+    }
+    db.run('PRAGMA user_version = 23')
+
+    for (const table of SHOPPING_BATCH10_TABLE_NAMES) {
+      assert.ok(TABLE_NAMES.includes(table), `${table} should be in backup TABLE_NAMES`)
+    }
+    const establishmentRows = rowsOf(db, 'SELECT key, label FROM grocery_establishment_categories ORDER BY sort_order')
+    assert.deepEqual(establishmentRows.map(row => row.key), ['puregold', 'robinsons_supermarket', 'sm_supermarket', 'other_grocery'])
+    assert.equal(establishmentRows.length, 4)
+    assert.equal(establishmentRows[0].label, 'Puregold')
+    assert.equal(establishmentRows[1].label, 'Robinsons Supermarket')
+    assert.equal(establishmentRows[2].label, 'SM Supermarket')
+    assert.equal(establishmentRows[3].label, 'Other Grocery Stores')
+    assert.throws(() => {
+      db.run(`INSERT INTO grocery_establishment_categories (key, label) VALUES ('unknown_format', 'Unknown')`)
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO grocery_establishment_categories (key, label) VALUES ('other_grocery', 'Duplicate')`
+      )
+    })
+    const shoppingTopCategories = rowsOf(db, "SELECT slug FROM shopping_categories WHERE parent_slug = '' ORDER BY sort_order")
+    assert.equal(shoppingTopCategories.length, 8)
+    assert.ok(shoppingTopCategories.some(row => row.slug === 'food_groceries'))
+    assert.ok(rowsOf(db, 'SELECT slug FROM shopping_categories').some(row => row.slug === 'rice_grains'))
+    // Money / budget fields must be integer-safe and observations must reject negative prices.
+    const branches = rowsOf(db, 'PRAGMA table_info(grocery_store_branches)').map(row => row.name)
+    assert.ok(branches.includes('price_sync_status'))
+    assert.ok(!branches.includes('api_key'))
+    db.run(
+      `INSERT INTO products (id, name, brand, category_slug, created_at, updated_at) VALUES (1, 'Rice', 'Test', 'rice_grains', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO product_variants (id, product_id, name, package_quantity, unit, created_at, updated_at) VALUES (1, 1, 'Rice 5kg', 5, 'kg', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO grocery_stores (id, brand_key, name, created_at, updated_at) VALUES (1, 'puregold', 'Puregold', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO grocery_store_branches (id, store_id, category_key, name, latitude, longitude, source, external_id, created_at, updated_at)
+       VALUES (1, 1, 'puregold', 'Puregold Test Branch', 14.6, 121.0, 'openstreetmap', 'osm:node/1', ?, ?)`,
+      [NOW, NOW]
+    )
+    db.run(
+      `INSERT INTO price_observations
+        (product_id, variant_id, branch_id, establishment_category_key, price_minor, currency, unit, quantity, observation_timestamp, retrieved_at, verification_status, source_key, created_at)
+       VALUES (1, 1, 1, 'puregold', 25000, 'PHP', 'kg', 5, ?, ?, 'unverified', 'manual', ?)`,
+      [NOW, NOW, NOW]
+    )
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO price_observations
+          (product_id, variant_id, establishment_category_key, price_minor, currency, unit, quantity, observation_timestamp, retrieved_at, verification_status, source_key, created_at)
+         VALUES (1, 1, 'puregold', -1, 'PHP', 'kg', 5, ?, ?, 'unverified', 'manual', ?)`,
+        [NOW, NOW, NOW]
+      )
+    })
+    assert.throws(() => {
+      db.run(
+        `INSERT INTO price_observations
+          (product_id, variant_id, establishment_category_key, price_minor, currency, unit, quantity, observation_timestamp, retrieved_at, verification_status, source_key, created_at)
+         VALUES (1, 1, 'puregold', 100, 'PHP', 'kg', 5, ?, ?, 'made_up_verified', 'manual', ?)`,
+        [NOW, NOW, NOW]
+      )
+    })
+    db.run(
+      `INSERT INTO price_notifications (alert_id, tracked_product_id, variant_id, observation_id, title, body, status, created_at)
+       VALUES (NULL, NULL, 1, 1, 'Test alert', 'Body', 'pending', ?)`,
+      [NOW]
+    )
+
+    assert.equal(SCHEMA_VERSION, 23)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
     // Every declared table (including the budget, finance and journal tables) exists.
@@ -1120,6 +1333,7 @@ test('migrations 6-19 preserve legacy data and add the complete finance, journal
     for (const table of GROWTH_TABLE_NAMES) assert.ok(existingTables.has(table), `missing growth table ${table}`)
     for (const table of GAMIFICATION_TABLE_NAMES) assert.ok(existingTables.has(table), `missing gamification table ${table}`)
     for (const table of CALENDAR_TABLE_NAMES) assert.ok(existingTables.has(table), `missing calendar table ${table}`)
+    for (const table of EXPERIENCE_BATCH8_TABLE_NAMES) assert.ok(existingTables.has(table), `missing experience table ${table}`)
 
     // Backup compatibility: every table the backup layer iterates over is queryable.
     assert.equal(new Set(TABLE_NAMES).size, TABLE_NAMES.length)

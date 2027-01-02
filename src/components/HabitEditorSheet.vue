@@ -134,6 +134,15 @@
         </div>
       </div>
 
+      <label class="field">
+        <span class="field-label">Link to a goal (optional)</span>
+        <select v-model="form.goal_id" class="field-select">
+          <option value="">No linked goal</option>
+          <option v-for="goal in goalOptions" :key="goal.id" :value="String(goal.id)">{{ goal.title }}</option>
+        </select>
+        <span class="field-hint">Dawn AI can show how this habit contributes to the goal.</span>
+      </label>
+
       <label class="field" style="margin-bottom: 0">
         <span class="field-label">Start date</span>
         <input v-model="form.start_date" class="field-input" type="date" :disabled="Boolean(habit)" />
@@ -162,6 +171,7 @@ import { ALL_DAYS, parseScheduleDays } from 'src/utils/habitStats'
 import { todayISO } from 'src/utils/dates'
 import { listCategories } from 'src/database/repositories/categoryRepository'
 import { saveHabit } from 'src/services/HabitService'
+import { getGoalsWithMilestones } from 'src/services/GoalService'
 
 const frequencyOptions = [
   { value: 'daily', label: 'Daily' },
@@ -180,6 +190,7 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 const saving = ref(false)
 const error = ref('')
 const categoryOptions = ref([{ id: 'default', name: 'Health', color: '#C9EBD9' }])
+const goalOptions = ref([])
 const form = reactive(blankForm())
 
 function blankForm() {
@@ -193,6 +204,7 @@ function blankForm() {
     schedule_days: [...ALL_DAYS],
     target_frequency: 2,
     reminder_time: '',
+    goal_id: '',
     start_date: todayISO()
   }
 }
@@ -211,6 +223,7 @@ function fillForm() {
       schedule_days: parseScheduleDays(habit),
       target_frequency: Math.max(1, Math.min(7, Number(habit.target_frequency) || 1)),
       reminder_time: habit.reminder_time || '',
+      goal_id: habit.goal_id ? String(habit.goal_id) : '',
       start_date: habit.start_date || todayISO()
     })
   }
@@ -273,6 +286,12 @@ watch(
       if (rows.length) categoryOptions.value = rows
     } catch {
       // Keep the default category option.
+    }
+    try {
+      const goals = await getGoalsWithMilestones({ status: 'active' })
+      goalOptions.value = goals || []
+    } catch {
+      goalOptions.value = []
     }
   }
 )

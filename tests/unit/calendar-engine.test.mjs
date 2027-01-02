@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { SCHEMA_STATEMENTS } from '../../src/database/schema/schema.js'
+import { CALENDAR_BATCH7_ALTERS } from '../../src/database/schema/calendarBatch7Schema.js'
+import { TASK_FOUNDATION_BATCH1_ALTERS } from '../../src/database/schema/taskSchema.js'
 import {
   createAccount,
   getAccount,
@@ -851,5 +855,68 @@ test('preview conflicts use stable fingerprints and expand recurring candidates 
   const afterAckRecheck = await recheckRangeConflicts(adapter, { rangeStart: '2025-02-10', rangeEnd: '2025-02-10', bufferMinutes: 0, now: NOW })
   assert.equal(afterAckRecheck.newCount, 0)
   assert.equal(count(db, 'schedule_conflicts'), countBefore)
+  db.close()
+})
+
+test('conflict engine reads scheduled tasks from the production schema without start_at/end_at columns', async () => {
+  // Build the migrated production shape from the base schema plus additive
+  // migration columns. Unlike the calendar test helper's tasks table, the real
+  // tasks table stores task timing in due_date/start_time/end_time only.
+  const db = new DatabaseSync(':memory:')
+  for (const statement of SCHEMA_STATEMENTS) db.exec(statement)
+  for (const item of [...CALENDAR_BATCH7_ALTERS, ...TASK_FOUNDATION_BATCH1_ALTERS]) {
+    const columns = new Set(db.prepare(`PRAGMA table_info("${item.table}")`).all().map(row => row.name))
+    if (!columns.has(item.column)) {
+      db.exec(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+    }
+  }
+  const taskColumns = new Set(db.prepare('PRAGMA table_info(tasks)').all().map(row => row.name))
+  assert.ok(taskColumns.has('due_date') && taskColumns.has('start_time') && taskColumns.has('end_time'))
+  assert.equal(taskColumns.has('start_at'), false, 'production tasks table has no start_at column')
+  assert.equal(taskColumns.has('end_at'), false, 'production tasks table has no end_at column')
+
+  const now = '2025-02-10T08:00:00.000Z'
+  db.prepare(
+    `INSERT INTO events
+      (title, description, start_at, end_at, all_day, category, color, recurrence, reminder_minutes, location, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 0, 'Personal', '#C9E1FA', 'none', 15, '', ?, ?)`
+  ).run('Morning meeting', '', '2025-02-10T09:00', '2025-02-10T10:00', now, now)
+  const taskId = Number(db.prepare(
+    `INSERT INTO tasks
+      (title, description, due_date, start_time, end_time, priority, category, color, status, created_at, updated_at)
+     VALUES (?, '', ?, ?, ?, 'high', 'Work', '#FFC9B5', 'pending', ?, ?)`
+  ).run('Prepare slides', '2025-02-10', '09:30', '10:30', now, now).lastInsertRowid)
+
+  const adapter = createCalendarAdapter(db)
+  const items = await collectCalendarItems(adapter, {
+    rangeStart: '2025-02-10',
+    rangeEnd: '2025-02-10',
+    now
+  })
+  const taskItem = items.find(item => item.item_type === 'task' && Number(item.id) === taskId)
+  assert.ok(taskItem, 'timed task is collected despite missing start_at/end_at columns')
+  assert.equal(taskItem.start_time, '09:30')
+  assert.equal(taskItem.end_time, '10:30')
+
+  const conflicts = await previewCandidateConflicts(adapter, {
+    item_type: 'task',
+    id: taskId,
+    title: 'Prepare slides',
+    due_date: '2025-02-10',
+    start_time: '09:30',
+    end_time: '10:30',
+    priority: 'high',
+    status: 'pending'
+  }, {
+    now,
+    bufferMinutes: 0,
+    rangeStart: '2025-02-10',
+    rangeEnd: '2025-02-10'
+  })
+  const overlap = conflicts.find(conflict =>
+    conflict.reason === 'task_overlap' &&
+    (conflict.primary_item_type === 'task' || conflict.secondary_item_type === 'task')
+  )
+  assert.ok(overlap, 'candidate task detects overlap against the scheduled event')
   db.close()
 })

@@ -4,6 +4,8 @@ export const useUiStore = defineStore('ui', {
   state: () => ({
     quickAddOpen: false,
     quickAddType: 'task',
+    commandCenterOpen: false,
+    quickCaptureInboxPulse: 0,
     toasts: [],
     toastSeq: 0,
     tick: 0,
@@ -25,6 +27,18 @@ export const useUiStore = defineStore('ui', {
 
     closeQuickAdd() {
       this.quickAddOpen = false
+    },
+
+    openCommandCenter() {
+      this.commandCenterOpen = true
+    },
+
+    closeCommandCenter() {
+      this.commandCenterOpen = false
+    },
+
+    toggleCommandCenter() {
+      this.commandCenterOpen = !this.commandCenterOpen
     },
 
     bump() {

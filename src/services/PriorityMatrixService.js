@@ -1,7 +1,7 @@
 import * as taskRepo from 'src/database/repositories/taskRepository'
 import { piniaInstance } from 'src/stores'
 import { useUiStore } from 'src/stores/ui'
-import { setTaskStatus } from 'src/services/TaskService'
+import { setTaskStatus, updateTaskClassification } from 'src/services/TaskService'
 import { isValidISO, todayISO } from 'src/utils/dates'
 
 function uiRef() { return useUiStore(piniaInstance) }
@@ -59,14 +59,9 @@ export async function getMatrixTasks(filters = {}) {
 }
 
 export async function updateClassification(taskId, { is_urgent, is_important }) {
-  const task = await taskRepo.getTask(taskId)
-  if (!task) throw new Error('Task not found.')
-  await taskRepo.updateTask(taskId, {
-    is_urgent: is_urgent ? 1 : 0,
-    is_important: is_important ? 1 : 0
-  })
+  const updated = await updateTaskClassification(taskId, { is_urgent, is_important })
   uiRef().bump()
-  return taskRepo.getTask(taskId)
+  return updated
 }
 
 export async function getQuadrantStatistics() {

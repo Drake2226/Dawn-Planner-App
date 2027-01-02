@@ -151,7 +151,7 @@ export async function collectCalendarItems(adapter, options = {}) {
       `SELECT * FROM tasks
        WHERE due_date >= ? AND due_date <= ?
          AND status NOT IN ('completed', 'cancelled')
-         AND (start_time IS NOT NULL AND start_time != '' OR start_at IS NOT NULL)
+         AND start_time IS NOT NULL AND start_time != ''
        ORDER BY due_date ASC, id ASC`,
       [start, end]
     )
@@ -163,8 +163,8 @@ export async function collectCalendarItems(adapter, options = {}) {
         due_date: task.due_date,
         start_time: task.start_time,
         end_time: task.end_time,
-        start_at: task.start_at || '',
-        end_at: task.end_at || '',
+        start_at: '',
+        end_at: '',
         all_day: 0,
         source: 'local',
         priority: task.priority,

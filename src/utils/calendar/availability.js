@@ -42,7 +42,9 @@ export function toBusyIntervals(items = [], { defaultTaskMinutes = 30, blockAllD
     let startAt = raw.start_at
     let endAt = raw.end_at
     if (raw.item_type === 'task' || raw.due_date) {
-      const date = String(raw.due_date || '').slice(0, 10)
+      // Normalized busy entries may already carry start_at/end_at without a
+      // due_date; fall back to start_at's date so they are not dropped.
+      const date = String(raw.due_date || raw.start_at || '').slice(0, 10)
       if (!date) continue
       if (!raw.start_time && !raw.start_at) {
         if (!blockAllDay) continue

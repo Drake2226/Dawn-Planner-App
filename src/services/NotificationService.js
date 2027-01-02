@@ -5,6 +5,7 @@ import { piniaInstance } from 'src/stores'
 import { useSettingsStore } from 'src/stores/settings'
 import { parseLocalDateTime, toLocalDateTimeInput } from 'src/utils/dates'
 import * as repo from 'src/database/repositories/notificationRepository'
+import * as taskRepo from 'src/database/repositories/taskRepository'
 
 const NEXT_ID_KEY = 'dawn.nextNotificationId'
 let idCache = null
@@ -296,14 +297,31 @@ export async function scheduleWaterReminder(time = '10:00') {
   })
 }
 
+async function taskReminderStillValid(taskId) {
+  if (taskId === null || taskId === undefined || taskId === '') return false
+  try {
+    const task = await taskRepo.getTask(taskId)
+    if (!task || !task.reminder_at) return false
+    return !['completed', 'cancelled'].includes(task.status)
+  } catch {
+    return true
+  }
+}
+
 // On the web build, timers live only for the current page session. Restore them
 // from SQLite records whenever the app starts.
 export async function restoreWebReminders() {
   if (isNative()) return
+  const settings = settingsRef()
   const rows = await repo.listNotifications()
   const now = Date.now()
   for (const row of rows) {
     if (!Number(row.enabled) || !row.notification_id) continue
+    if (!moduleEnabled(settings, row.module)) continue
+    if (row.module === 'task' && !(await taskReminderStillValid(row.record_id))) {
+      await cancelRows([row])
+      continue
+    }
     const when = parseLocalDateTime(row.schedule_at)
     if (!when) continue
     if (row.repeat_rule === 'daily' || weeklyDayOf(row.repeat_rule) !== null) {

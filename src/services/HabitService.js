@@ -104,8 +104,19 @@ function normalizeHabitForm(form, existing = null) {
     reminder_time: reminderTime,
     start_date: startDate,
     paused: form.paused !== undefined ? (form.paused ? 1 : 0) : Number(existing?.paused || 0),
-    archived: form.archived !== undefined ? (form.archived ? 1 : 0) : Number(existing?.archived || 0)
+    archived: form.archived !== undefined ? (form.archived ? 1 : 0) : Number(existing?.archived || 0),
+    goal_id: normalizeGoalLink(form.goal_id, existing)
   }
+}
+
+function normalizeGoalLink(value, existing = null) {
+  if (value === null || value === '' || value === undefined) {
+    // Editing other fields never silently removes an existing goal link.
+    if (value === undefined && existing?.goal_id) return Number(existing.goal_id)
+    return null
+  }
+  const id = Number(value)
+  return Number.isFinite(id) && id > 0 ? Math.round(id) : null
 }
 
 export async function syncHabitReminder(habit) {

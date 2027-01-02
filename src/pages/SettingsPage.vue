@@ -141,6 +141,9 @@
         <button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top: 10px" @click="router.push('/reminders')">
           <Bell :size="16" /> Manage reminders and test delivery
         </button>
+        <button type="button" class="btn btn-ghost btn-sm btn-block" style="margin-top: 8px" @click="router.push('/ai/settings')">
+          <Sparkles :size="16" /> Dawn AI reminders, sharing &amp; privacy
+        </button>
       </ClayCard>
 
       <!-- App lock -->
@@ -476,7 +479,7 @@ import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Save, Info, Bell, Lock, KeyRound, Database, Download, Upload, FileDown, Trash2,
-  ChevronRight, ShieldCheck, LoaderCircle, CalendarDays, TriangleAlert
+  ChevronRight, ShieldCheck, LoaderCircle, CalendarDays, TriangleAlert, Sparkles
 } from 'lucide-vue-next'
 import BrandMark from 'src/components/BrandMark.vue'
 import PageHeader from 'src/components/PageHeader.vue'
@@ -683,6 +686,12 @@ async function toggleBiometric() {
 
 async function toggleNotifications() {
   await updateSetting('notifications', { enabled: !settings.notifications.enabled })
+  try {
+    const { syncAiReminders } = await import('src/services/ai/gatewayService')
+    await syncAiReminders()
+  } catch {
+    // Dawn AI reminders are best-effort and never block the toggle.
+  }
 }
 
 async function toggleLockOnResume() {

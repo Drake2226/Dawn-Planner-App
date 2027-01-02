@@ -76,6 +76,12 @@ export async function bootstrap(pinia) {
     ui.bootProgress = 92
     await restoreWebReminders()
     try {
+      const { syncAiReminders } = await import('src/services/ai/gatewayService')
+      await syncAiReminders()
+    } catch (error) {
+      console.warn('[Dawn Planner] Dawn AI reminders skipped:', error)
+    }
+    try {
       await syncAllWellnessReminders()
     } catch (error) {
       console.warn('[Dawn Planner] Wellness reminders skipped:', error)

@@ -1,4 +1,5 @@
-import { todayISO, addDays } from './dates.js'
+import { addDays, isValidISO, toISO } from './dates.js'
+import { normalizeTaskTags } from './taskRules.js'
 
 const PRIORITY_KEYWORDS = {
   urgent: ['urgent', 'asap', 'immediately', 'critical'],
@@ -8,6 +9,34 @@ const PRIORITY_KEYWORDS = {
 }
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const MONTHS = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, september: 9,
+  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12
+}
+const MONTH_PATTERN = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
+
+function pad(value) {
+  return String(value).padStart(2, '0')
+}
+
+function resolveNow(now) {
+  const date = now instanceof Date ? new Date(now.getTime()) : new Date(now ?? Date.now())
+  return Number.isNaN(date.getTime()) ? new Date() : date
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function extractTaskTags(text) {
+  const rawTags = []
+  const cleaned = String(text || '').replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (match, space, tag) => {
+    rawTags.push(tag)
+    return space
+  }).replace(/\s+/g, ' ').trim()
+  return { text: cleaned, tags: normalizeTaskTags(rawTags) }
+}
 
 function parseTime(text) {
   const m = text.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)
@@ -15,24 +44,43 @@ function parseTime(text) {
     let h = parseInt(m[1], 10)
     const min = m[2] ? parseInt(m[2], 10) : 0
     const mer = m[3].toLowerCase()
+    if (h > 12 || min > 59) return null
     if (mer === 'pm' && h < 12) h += 12
     if (mer === 'am' && h === 12) h = 0
-    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+    return `${pad(h)}:${pad(min)}`
   }
   const m2 = text.match(/\b(?:at\s+)?(\d{1,2}):(\d{2})\b/)
   if (m2) {
     const h = parseInt(m2[1], 10)
     const min = parseInt(m2[2], 10)
     if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
-      return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+      return `${pad(h)}:${pad(min)}`
     }
   }
   return null
 }
 
-function parseDate(text, now = new Date()) {
+// Builds a local YYYY-MM-DD for a month/day pair, rolling to next year when the
+// date has already passed. Returns null for impossible calendar dates.
+function monthDayISO(month, day, today, now) {
+  if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31) {
+    return null
+  }
+  const year = now.getFullYear()
+  const candidate = `${year}-${pad(month)}-${pad(day)}`
+  if (!isValidISO(candidate)) return null
+  if (candidate < today) {
+    const next = `${year + 1}-${pad(month)}-${pad(day)}`
+    return isValidISO(next) ? next : candidate
+  }
+  return candidate
+}
+
+function parseDate(text, now) {
   const lower = text.toLowerCase()
-  const today = todayISO()
+  const nowDate = resolveNow(now)
+  const today = toISO(nowDate)
+
   if (/\btoday\b/.test(lower)) return today
   if (/\btomorrow\b/.test(lower)) return addDays(today, 1)
   if (/\byesterday\b/.test(lower)) return addDays(today, -1)
@@ -40,42 +88,32 @@ function parseDate(text, now = new Date()) {
   if (inDays) return addDays(today, parseInt(inDays[1], 10))
   const nextWeek = lower.match(/\bnext\s+week\b/)
   if (nextWeek) return addDays(today, 7)
+
   for (let i = 0; i < WEEKDAYS.length; i += 1) {
     const re = new RegExp(`\\b(?:next|this)?\\s*${WEEKDAYS[i]}\\b`, 'i')
     if (re.test(lower)) {
-      const targetDay = i
-      const d = new Date(now)
-      const currentDay = d.getDay()
-      let diff = targetDay - currentDay
-      const isNext = /next\s+\w+/.test(lower)
+      const currentDay = nowDate.getDay()
+      let diff = i - currentDay
+      const isNext = new RegExp(`\\bnext\\s+${WEEKDAYS[i]}\\b`, 'i').test(lower)
       if (isNext) {
         if (diff <= 0) diff += 7
       } else {
         if (diff < 0) diff += 7
         if (diff === 0) diff = 7
       }
-      d.setDate(d.getDate() + diff)
-      return d.toISOString().slice(0, 10)
+      return addDays(today, diff)
     }
   }
-  const months = { jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 }
-  const md = lower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/)
+
+  const md = lower.match(new RegExp(`\\b(${MONTH_PATTERN})\\s+(\\d{1,2})\\b`))
   if (md) {
-    const month = months[md[1].slice(0, 3)]
-    const day = parseInt(md[2], 10)
-    const year = now.getFullYear()
-    const d = new Date(year, month - 1, day)
-    if (d < now) d.setFullYear(year + 1)
-    return d.toISOString().slice(0, 10)
+    const month = MONTHS[md[1].toLowerCase()]
+    return monthDayISO(month, parseInt(md[2], 10), today, nowDate)
   }
-  const dm = lower.match(/\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/)
+  const dm = lower.match(new RegExp(`\\b(\\d{1,2})\\s+(${MONTH_PATTERN})\\b`))
   if (dm) {
-    const day = parseInt(dm[1], 10)
-    const month = months[dm[2].slice(0, 3)]
-    const year = now.getFullYear()
-    const d = new Date(year, month - 1, day)
-    if (d < now) d.setFullYear(year + 1)
-    return d.toISOString().slice(0, 10)
+    const month = MONTHS[dm[2].toLowerCase()]
+    return monthDayISO(month, parseInt(dm[1], 10), today, nowDate)
   }
   return null
 }
@@ -84,7 +122,7 @@ function parsePriority(text) {
   const lower = text.toLowerCase()
   for (const [prio, words] of Object.entries(PRIORITY_KEYWORDS)) {
     for (const w of words) {
-      if (lower.includes(w)) return prio
+      if (new RegExp(`\\b${escapeRegExp(w)}\\b`, 'i').test(lower)) return prio
     }
   }
   return null
@@ -119,27 +157,19 @@ function suggestCategory(text, availableCategories = []) {
   return null
 }
 
-export function parseTaskInput(text, { availableCategories = [], now = new Date() } = {}) {
-  const input = String(text || '').trim()
-  if (!input) return { title: '', due_date: null, due_time: null, priority: null, category: null, recurrence: 'none', confidence: 0, requires_clarification: true }
-
-  const date = parseDate(input, now)
-  const time = parseTime(input)
-  const priority = parsePriority(input)
-  const recurrence = parseRecurrence(input)
-  const category = suggestCategory(input, availableCategories)
-
-  let title = input
+function cleanTitle(input, sourceWithTags) {
+  const { text } = extractTaskTags(input)
+  let title = text
   title = title.replace(/\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, '')
   title = title.replace(/\b(?:at\s+)?\d{1,2}:\d{2}\b/g, '')
   title = title.replace(/\btoday\b|\btomorrow\b|\byesterday\b/gi, '')
   title = title.replace(/\bin\s+\d+\s+days?\b/gi, '')
   title = title.replace(/\bnext\s+week\b/gi, '')
   for (const wd of WEEKDAYS) title = title.replace(new RegExp(`\\b(?:next|this)?\\s*${wd}\\b`, 'gi'), '')
-  title = title.replace(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}\b/gi, '')
-  title = title.replace(/\b\d{1,2}\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/gi, '')
+  title = title.replace(new RegExp(`\\b(?:${MONTH_PATTERN})\\s+\\d{1,2}\\b`, 'gi'), '')
+  title = title.replace(new RegExp(`\\b\\d{1,2}\\s+(?:${MONTH_PATTERN})\\b`, 'gi'), '')
   for (const words of Object.values(PRIORITY_KEYWORDS)) {
-    for (const w of words) title = title.replace(new RegExp(`\\b${w}\\b`, 'gi'), '')
+    for (const w of words) title = title.replace(new RegExp(`\\b${escapeRegExp(w)}\\b`, 'gi'), '')
   }
   title = title.replace(/\bevery\s+day\b|\bdaily\b|\bevery\s+weekday\b|\bweekdays\b|\bevery\s+week\b|\bweekly\b|\bevery\s+month\b|\bmonthly\b/gi, '')
   title = title.replace(/\b(?:remind me to|remember to|please|task:?)\b/gi, '')
@@ -147,16 +177,47 @@ export function parseTaskInput(text, { availableCategories = [], now = new Date(
   title = title.replace(/[.!?]+(?=\s|$)/g, '')
   title = title.replace(/\s+/g, ' ').trim()
   title = title.replace(/^to\s+/i, '').trim()
-  if (!title) title = input
+  if (!title) {
+    // Keep the original words (minus hashtags) when everything was a keyword.
+    return extractTaskTags(sourceWithTags).text.trim()
+  }
+  return title
+}
+
+export function parseTaskInput(text, { availableCategories = [], now = new Date() } = {}) {
+  const input = String(text || '').trim()
+  const nowDate = resolveNow(now)
+  if (!input) {
+    return {
+      title: '',
+      due_date: null,
+      due_time: null,
+      priority: null,
+      category: null,
+      recurrence: 'none',
+      tags: [],
+      confidence: 0,
+      requires_clarification: true
+    }
+  }
+
+  const { text: textWithoutTags, tags } = extractTaskTags(input)
+  const date = parseDate(textWithoutTags, nowDate)
+  const time = parseTime(textWithoutTags)
+  const priority = parsePriority(textWithoutTags)
+  const recurrence = parseRecurrence(textWithoutTags)
+  const category = suggestCategory(textWithoutTags, availableCategories)
+  const title = cleanTitle(textWithoutTags, input)
 
   let confidence = 0.5
   if (date) confidence += 0.2
   if (time) confidence += 0.1
   if (priority) confidence += 0.1
+  if (tags.length) confidence += 0.05
   if (title && title !== input) confidence += 0.1
   confidence = Math.min(1, confidence)
 
-  const requires_clarification = !title || (!date && !/\d/.test(input))
+  const requires_clarification = !title || (!date && !time && !tags.length && !/\d/.test(input))
 
   return {
     title,
@@ -165,6 +226,7 @@ export function parseTaskInput(text, { availableCategories = [], now = new Date(
     priority: priority || null,
     category,
     recurrence,
+    tags,
     confidence,
     requires_clarification
   }

@@ -74,6 +74,43 @@
         </label>
       </div>
 
+      <label class="field">
+        <span class="field-label">Tags</span>
+        <input
+          v-model.trim="form.tags"
+          class="field-input"
+          type="text"
+          maxlength="200"
+          placeholder="work, errands, focus"
+          autocomplete="off"
+        />
+        <span class="field-hint">Separate tags with commas. Case-insensitive duplicates are removed.</span>
+      </label>
+
+      <div class="field">
+        <span class="field-label">Priority matrix flags</span>
+        <div class="row wrap">
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': form.is_urgent }"
+            :aria-pressed="form.is_urgent"
+            @click="form.is_urgent = !form.is_urgent"
+          >
+            Urgent
+          </button>
+          <button
+            type="button"
+            class="chip"
+            :class="{ 'chip--active': form.is_important }"
+            :aria-pressed="form.is_important"
+            @click="form.is_important = !form.is_important"
+          >
+            Important
+          </button>
+        </div>
+      </div>
+
       <div class="field">
         <span class="field-label">Task color</span>
         <div class="swatch-row">
@@ -115,7 +152,12 @@
             <X :size="16" />
           </button>
         </div>
-        <span class="field-hint">A local notification is scheduled on this device.</span>
+        <div class="row wrap" style="margin-top: 8px">
+          <button type="button" class="chip" @click="setReminderPreset('due')">At due time</button>
+          <button type="button" class="chip" @click="setReminderPreset('1h')">1 hour before</button>
+          <button type="button" class="chip" @click="setReminderPreset('1d')">1 day before</button>
+        </div>
+        <span class="field-hint">Uses the start time, or 9:00 AM when no start time is set. A local notification is scheduled on this device.</span>
       </div>
 
       <label class="field">
@@ -137,7 +179,7 @@
       <div class="field" style="margin-bottom: 0">
         <span class="field-label">Subtasks and checklist</span>
         <div v-if="form.subtasks.length" class="stack-sm" style="margin-bottom: 8px">
-          <div v-for="(subtask, index) in form.subtasks" :key="index" class="row">
+          <div v-for="(subtask, index) in form.subtasks" :key="subtask.id || `new-${index}`" class="row">
             <button
               type="button"
               class="check check--round"
@@ -213,7 +255,7 @@ import LinkedLocationReminderFields from 'src/components/calendar/LinkedLocation
 import { CLAY_COLORS, PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from 'src/utils/constants'
 import { todayISO } from 'src/utils/dates'
 import { listCategories } from 'src/database/repositories/categoryRepository'
-import { previewTaskConflicts, saveTask } from 'src/services/TaskService'
+import { getTaskWithSubtasks, previewTaskConflicts, saveTask } from 'src/services/TaskService'
 import { listReminders, saveReminder, deleteReminder } from 'src/services/LocationReminderService'
 import { getSavedLocation } from 'src/services/SavedLocationService'
 import { useLocationRemindersStore } from 'src/stores/locationReminders'
@@ -256,13 +298,15 @@ function blankForm() {
     recurrence: 'none',
     reminder_at: '',
     notes: '',
+    tags: '',
+    is_urgent: false,
+    is_important: false,
     subtasks: []
   }
 }
 
-function fillForm() {
+function fillForm(task = props.task) {
   const base = blankForm()
-  const task = props.task
   if (task) {
     Object.assign(base, {
       title: task.title || '',
@@ -277,10 +321,17 @@ function fillForm() {
       recurrence: Number(task.is_recurring) ? (task.recurrence || 'daily') : 'none',
       reminder_at: task.reminder_at || '',
       notes: task.notes || '',
-      subtasks: (task.subtasks || []).map(item => ({
-        title: item.title || '',
-        is_done: Boolean(Number(item.is_done))
-      }))
+      tags: task.tags || '',
+      is_urgent: Boolean(Number(task.is_urgent)),
+      is_important: Boolean(Number(task.is_important)),
+      subtasks: (task.subtasks || []).map(item => {
+        const subtask = {
+          title: item.title || '',
+          is_done: Boolean(Number(item.is_done))
+        }
+        if (item.id !== undefined && item.id !== null) subtask.id = item.id
+        return subtask
+      })
     })
     if (base.recurrence === 'none' && Number(task.is_recurring)) base.recurrence = 'daily'
   }
@@ -305,6 +356,37 @@ function addSubtask() {
 function onCategoryChange() {
   const match = categoryOptions.value.find(item => item.name === form.category)
   if (match?.color) form.color = match.color
+}
+
+function pad(value) {
+  return String(value).padStart(2, '0')
+}
+
+function formatLocalDateTime(date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function setReminderPreset(kind) {
+  const date = form.due_date || todayISO()
+  const time = form.start_time || '09:00'
+  const [hours, minutes] = String(time).split(':').map(Number)
+  const base = new Date(
+    Number(date.slice(0, 4)),
+    Number(date.slice(5, 7)) - 1,
+    Number(date.slice(8, 10)),
+    Number.isFinite(hours) ? hours : 9,
+    Number.isFinite(minutes) ? minutes : 0,
+    0,
+    0
+  )
+  if (Number.isNaN(base.getTime())) {
+    ui.notify('Choose a valid due date first.', 'error')
+    return
+  }
+  const target = new Date(base.getTime())
+  if (kind === '1h') target.setHours(target.getHours() - 1)
+  if (kind === '1d') target.setDate(target.getDate() - 1)
+  form.reminder_at = formatLocalDateTime(target)
 }
 
 function buildCandidate() {
@@ -461,19 +543,24 @@ watch(
     linkedReminderOriginal.value = null
     locationReminder.value = { enabled: false, trigger_type: 'arrive', location_id: '', body: '' }
     submissionKey = newTaskKey()
-    try {
-      categoryOptions.value = await listCategories('task')
-    } catch {
-      categoryOptions.value = [{ id: 'default', name: 'Personal', color: '#FFC9B5' }]
-    }
-    try {
-      await locationStore.refresh()
-    } catch {
-      // Saved places are optional; manual task editing still works.
-    }
-    if (props.task?.id) {
+    const taskId = props.task?.id || null
+    const [categoryResult] = await Promise.all([
+      listCategories('task').catch(() => [{ id: 'default', name: 'Personal', color: '#FFC9B5' }]),
+      locationStore.refresh().catch(() => {})
+    ])
+    categoryOptions.value = categoryResult
+    if (!props.modelValue) return
+    if (taskId) {
+      // Always load the complete task with subtasks so saving cannot wipe rows
+      // that were missing from a lightweight list payload.
       try {
-        const linked = await listReminders({ linkedType: 'task', linkedId: props.task.id })
+        const full = await getTaskWithSubtasks(taskId)
+        if (full && props.modelValue && props.task?.id === taskId) fillForm(full)
+      } catch {
+        // Fall back to the passed task.
+      }
+      try {
+        const linked = await listReminders({ linkedType: 'task', linkedId: taskId })
         if (linked.length) {
           const reminder = linked[0]
           linkedReminderOriginal.value = reminder

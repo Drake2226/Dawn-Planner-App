@@ -2,6 +2,7 @@
 
 const KEY_MAX_LENGTH = 120
 export const DEFAULT_DUPLICATE_WINDOW_MS = 5000
+export const DUPLICATE_GUARD_MS = 2000
 
 export function normalizeIdempotencyKey(key) {
   const value = String(key ?? '').trim()
@@ -38,6 +39,14 @@ export function taskFingerprint(task = {}) {
     String(task.start_time ?? ''),
     String(task.category ?? '').trim().toLowerCase()
   ].join('\u0001')
+}
+
+// Returns the copy made by a recent duplicate tap, so a double tap cannot make two copies.
+export function recentDuplicateCopy(entry, now = Date.now(), windowMs = DUPLICATE_GUARD_MS) {
+  if (!entry || entry.copyId === null || entry.copyId === undefined) return null
+  const age = now - Number(entry.at)
+  if (!Number.isFinite(age) || age < 0 || age > windowMs) return null
+  return entry.copyId
 }
 
 export function findRecentDuplicate(

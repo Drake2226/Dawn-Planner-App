@@ -435,12 +435,18 @@
               <input v-model="nlPreview.category" class="field-input" />
             </label>
           </div>
-          <label class="field">
-            <span class="field-label">Recurrence</span>
-            <select v-model="nlPreview.recurrence" class="field-select">
-              <option v-for="r in ['none', 'daily', 'weekdays', 'weekly', 'monthly']" :key="r" :value="r">{{ r }}</option>
-            </select>
-          </label>
+          <div class="field-row">
+            <label class="field">
+              <span class="field-label">Recurrence</span>
+              <select v-model="nlPreview.recurrence" class="field-select">
+                <option v-for="r in ['none', 'daily', 'weekdays', 'weekly', 'monthly']" :key="r" :value="r">{{ r }}</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Tags</span>
+              <input v-model.trim="nlPreview.tags" class="field-input" placeholder="work, errands" />
+            </label>
+          </div>
           <p v-if="nlInfo" class="tiny preview-info">{{ nlInfo }}</p>
         </div>
       </div>
@@ -748,7 +754,8 @@ async function confirmNl() {
     due_time: nlPreview.value.start_time,
     priority: nlPreview.value.priority,
     category: nlPreview.value.category,
-    recurrence: nlPreview.value.recurrence
+    recurrence: nlPreview.value.recurrence,
+    tags: nlPreview.value.tags || ''
   }
   try {
     await NLService.createTaskFromInput(toSave, { idempotencyKey: nlSubmissionKey.value })
@@ -809,6 +816,11 @@ watch(taskView, async (view) => {
   if (tab.value !== 'tasks') return
   if (view === 'kanban') await loadKanban()
   else await loadMatrix()
+})
+
+// TaskService bumps ui.tick after writes from any page; keep the center in sync.
+watch(() => ui.tick, async () => {
+  await Promise.all([loadTasks(), loadMatrix(), loadKanban()])
 })
 </script>
 

@@ -123,6 +123,9 @@
             <div class="task-meta wrap">
               <span class="badge" :class="`badge--${task.priority}`">{{ priorityLabel(task.priority) }}</span>
               <span class="badge">{{ task.category }}</span>
+              <span v-if="Number(task.is_urgent)" class="badge badge--urgent">Urgent</span>
+              <span v-if="Number(task.is_important)" class="badge badge--pastel">Important</span>
+              <span v-for="tag in parseTags(task.tags)" :key="tag" class="badge badge--pastel">#{{ tag }}</span>
               <span v-if="task.start_time" class="badge badge--sky">
                 <Clock3 :size="11" /> {{ time(task.start_time) }}<template v-if="task.end_time"> – {{ time(task.end_time) }}</template>
               </span>
@@ -151,6 +154,127 @@
           @action="openEditor()"
         />
       </ClayCard>
+    </div>
+
+    <!-- ALL TASKS -->
+    <div v-else-if="tab === 'all'" class="stack">
+      <TaskFilterBar
+        v-model="filters"
+        :categories="categories"
+        :tag-options="tagOptions"
+        @manage-categories="categorySheetOpen = true"
+        @reset="resetFilters"
+      />
+
+      <div class="row-between">
+        <p class="tiny">{{ loadingAll && !allTasks.length ? 'Loading tasks…' : `${allTasks.length} ${allTasks.length === 1 ? 'task' : 'tasks'}` }}</p>
+        <button type="button" class="btn btn-soft btn-sm" :aria-pressed="selectionMode" @click="toggleSelectionMode">
+          <CheckSquare :size="14" /> {{ selectionMode ? 'Done selecting' : 'Select' }}
+        </button>
+      </div>
+
+      <div v-if="loadingAll && !allTasks.length" class="page-loading">
+        <div class="boot-spinner"></div>
+        <p class="tiny">Loading tasks…</p>
+      </div>
+
+      <div v-else-if="allTasks.length" class="task-list">
+        <div
+          v-for="task in allTasks"
+          :key="task.id"
+          class="task-card clay-card"
+          :class="{
+            'is-done': task.status === 'completed',
+            'is-cancelled': task.status === 'cancelled',
+            'is-selected': selectedIds.includes(task.id)
+          }"
+          :data-id="task.id"
+          :style="{ '--task-color': task.color || '#FFC9B5' }"
+        >
+          <button
+            v-if="selectionMode"
+            type="button"
+            class="check check--round task-check"
+            role="checkbox"
+            :aria-checked="selectedIds.includes(task.id)"
+            :aria-label="`Select task ${task.title}`"
+            @click.stop="toggleSelected(task.id)"
+          >
+            <Check :size="15" :stroke-width="3" />
+          </button>
+          <button
+            v-else
+            type="button"
+            class="check check--round task-check"
+            role="checkbox"
+            :aria-checked="task.status === 'completed'"
+            :aria-label="task.status === 'completed' ? `Reopen task ${task.title}` : `Complete task ${task.title}`"
+            @click="completeTask(task)"
+          >
+            <Check :size="15" :stroke-width="3" />
+          </button>
+
+          <div
+            class="task-body grow"
+            role="button"
+            tabindex="0"
+            @click="selectionMode ? toggleSelected(task.id) : openEditor(task)"
+            @keydown.enter="selectionMode ? toggleSelected(task.id) : openEditor(task)"
+          >
+            <p class="task-title">{{ task.title }}</p>
+            <p v-if="task.description" class="task-desc clamp-2">{{ task.description }}</p>
+            <div class="task-meta wrap">
+              <span class="badge" :class="`badge--${task.priority}`">{{ priorityLabel(task.priority) }}</span>
+              <span class="badge">{{ task.category }}</span>
+              <span class="badge"><CalendarDays :size="11" /> {{ date(task.due_date) }}</span>
+              <span v-if="Number(task.is_urgent)" class="badge badge--urgent">Urgent</span>
+              <span v-if="Number(task.is_important)" class="badge badge--pastel">Important</span>
+              <span v-for="tag in parseTags(task.tags)" :key="tag" class="badge badge--pastel">#{{ tag }}</span>
+              <span v-if="task.start_time" class="badge badge--sky">
+                <Clock3 :size="11" /> {{ time(task.start_time) }}<template v-if="task.end_time"> – {{ time(task.end_time) }}</template>
+              </span>
+              <span v-if="task.status === 'in_progress'" class="badge badge--pastel">In progress</span>
+              <span v-if="task.status === 'completed'" class="badge badge--mint">Completed</span>
+              <span v-if="task.status === 'cancelled'" class="badge">Cancelled</span>
+              <span v-if="Number(task.is_recurring)" class="badge"><Repeat :size="11" /> Repeats</span>
+              <span v-if="task.reminder_at" class="badge"><Bell :size="11" /> Reminder</span>
+              <span v-if="task.subtasks?.length" class="badge">
+                <ListChecks :size="11" /> {{ subtaskProgress(task) }}
+              </span>
+            </div>
+          </div>
+          <button
+            v-if="!selectionMode"
+            type="button"
+            class="icon-btn icon-btn--sm task-menu-btn"
+            :aria-label="`Actions for ${task.title}`"
+            @click.stop="openTaskMenu(task)"
+          >
+            <EllipsisVertical :size="17" />
+          </button>
+        </div>
+      </div>
+
+      <ClayCard v-else padding="lg">
+        <EmptyState
+          :icon="ListTodo"
+          title="No tasks match"
+          text="Try a different search, status, or filter. Your tasks are still here."
+          :show-plus="false"
+        />
+      </ClayCard>
+
+      <TaskBulkBar
+        v-if="selectedIds.length"
+        :count="selectedIds.length"
+        :busy="bulkBusy"
+        :categories="categories"
+        @clear="clearSelection"
+        @complete="bulkComplete"
+        @delete="bulkDelete"
+        @move="bulkMove"
+        @category="bulkCategory"
+      />
     </div>
 
     <!-- HISTORY -->
@@ -205,6 +329,9 @@
 
     <!-- Task editor -->
     <TaskEditorSheet v-model="editorOpen" :task="editingTask" :default-date="selectedDate" />
+
+    <!-- Category management -->
+    <TaskCategorySheet v-model="categorySheetOpen" @changed="onCategoriesChanged" />
 
     <!-- Task actions sheet -->
     <ClaySheet
@@ -276,7 +403,7 @@ import Sortable from 'sortablejs'
 import {
   Plus, ChevronLeft, ChevronRight, CalendarDays, MoveRight, AlarmClock, GripVertical, Check, Clock3,
   Repeat, Bell, ListChecks, EllipsisVertical, ChevronRight as ChevronRightIcon, ListTodo, Pencil, Undo2,
-  CheckCircle2, Copy, Trash2, History as HistoryIcon, LoaderCircle
+  CheckCircle2, Copy, Trash2, History as HistoryIcon, LoaderCircle, CheckSquare
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import SegmentedControl from 'src/components/SegmentedControl.vue'
@@ -285,15 +412,21 @@ import ProgressRing from 'src/components/ProgressRing.vue'
 import EmptyState from 'src/components/EmptyState.vue'
 import ClaySheet from 'src/components/ClaySheet.vue'
 import TaskEditorSheet from 'src/components/TaskEditorSheet.vue'
+import TaskFilterBar from 'src/components/TaskFilterBar.vue'
+import TaskBulkBar from 'src/components/TaskBulkBar.vue'
+import TaskCategorySheet from 'src/components/TaskCategorySheet.vue'
 import { useUiStore } from 'src/stores/ui'
 import { useTasksStore } from 'src/stores/tasks'
 import { useFormat } from 'src/composables/useFormat'
 import { PRIORITIES } from 'src/utils/constants'
 import { addDays, formatLongDate, formatRelativeDay, isValidISO, todayISO } from 'src/utils/dates'
+import { parseTaskTags } from 'src/utils/taskRules'
 import {
+  bulkCompleteTasks, bulkDeleteTasks, bulkMoveTasks, bulkUpdateTasks,
   deleteTaskById, duplicateTaskById, getTaskWithSubtasks, moveIncompleteTasks,
   reorderTasks, saveTask, toggleTaskComplete
 } from 'src/services/TaskService'
+import { listTaskCategories } from 'src/services/TaskCategoryService'
 
 const route = useRoute()
 const router = useRouter()
@@ -302,12 +435,13 @@ const { time, date, dateTime } = useFormat()
 
 const tabOptions = [
   { value: 'day', label: 'Day plan' },
+  { value: 'all', label: 'All tasks' },
   { value: 'history', label: 'Completed history' }
 ]
 
 const tasksStore = useTasksStore()
 const {
-  today, selectedDate, dayTasks, overdueTasks, dayTotal, dayDone, dayPercent,
+  today, selectedDate, dayTasks, overdueTasks, allTasks, loadingAll, dayTotal, dayDone, dayPercent,
   historyItems, historyTotal, historyHasMore, historyLoading
 } = storeToRefs(tasksStore)
 const tab = ref('day')
@@ -326,11 +460,36 @@ const moving = ref(false)
 const confirmState = reactive({ open: false, title: '', text: '', confirmLabel: 'Confirm', action: null })
 const confirmBusy = ref(false)
 
+const categories = ref([])
+const categorySheetOpen = ref(false)
+
+function defaultFilters() {
+  return { search: '', status: 'all', category: '', priority: '', tag: '', sort: 'due_asc' }
+}
+const filters = ref(defaultFilters())
+const selectionMode = ref(false)
+const selectedIds = ref([])
+const bulkBusy = ref(false)
+let filterTimer = null
+
 const taskListEl = ref(null)
 let sortable = null
 
 const longDateLabel = computed(() => formatLongDate(selectedDate.value))
 const visibleOverdue = computed(() => (showAllOverdue.value ? overdueTasks.value : overdueTasks.value.slice(0, 2)))
+const tagOptions = computed(() => {
+  const seen = new Set()
+  const result = []
+  for (const task of allTasks.value) {
+    for (const tag of parseTags(task.tags)) {
+      const key = tag.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push(tag)
+    }
+  }
+  return result.sort((a, b) => a.localeCompare(b))
+})
 
 function priorityMeta(priority) {
   return PRIORITIES.find(item => item.value === priority) || PRIORITIES[1]
@@ -342,6 +501,10 @@ function priorityColor(priority) {
 
 function priorityLabel(priority) {
   return priorityMeta(priority).label
+}
+
+function parseTags(value) {
+  return parseTaskTags(value)
 }
 
 function subtaskProgress(task) {
@@ -364,6 +527,52 @@ async function loadDay() {
     await nextTick()
     setupSortable()
   }
+}
+
+async function loadAll() {
+  try {
+    await tasksStore.loadAll({ ...filters.value })
+  } catch (err) {
+    console.error('[Dawn Planner] Planner tasks failed to load:', err)
+    ui.notify(err?.message || 'Tasks could not be loaded.', 'error')
+  }
+}
+
+async function loadCategories() {
+  try {
+    categories.value = await listTaskCategories()
+  } catch {
+    categories.value = []
+  }
+}
+
+function resetFilters() {
+  filters.value = defaultFilters()
+}
+
+function toggleSelectionMode() {
+  selectionMode.value = !selectionMode.value
+  if (!selectionMode.value) selectedIds.value = []
+}
+
+function toggleSelected(id) {
+  const value = Number(id)
+  const index = selectedIds.value.indexOf(value)
+  if (index >= 0) selectedIds.value.splice(index, 1)
+  else selectedIds.value.push(value)
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+async function onCategoriesChanged() {
+  await loadCategories()
+  const selectedCategory = filters.value.category
+  if (selectedCategory && !categories.value.some(item => item.name === selectedCategory)) {
+    filters.value.category = ''
+  }
+  if (tab.value === 'all') await loadAll()
 }
 
 function destroySortable() {
@@ -409,18 +618,22 @@ async function loadHistory(reset = true) {
   }
 }
 
-function openEditor(task = null) {
-  editingTask.value = task || null
+async function openEditor(task = null) {
+  let full = task || null
+  if (task?.id) {
+    try {
+      const loaded = await getTaskWithSubtasks(task.id)
+      if (loaded) full = loaded
+    } catch {
+      // Fall back to the list item.
+    }
+  }
+  editingTask.value = full
   editorOpen.value = true
 }
 
-async function openHistoryTask(task) {
-  try {
-    const full = await getTaskWithSubtasks(task.id)
-    if (full) openEditor(full)
-  } catch (err) {
-    ui.notify(err?.message || 'The task could not be opened.', 'error')
-  }
+function openHistoryTask(task) {
+  return openEditor(task)
 }
 
 async function completeTask(task) {
@@ -462,7 +675,7 @@ async function menuDuplicate() {
   closeTaskMenu()
   if (!task) return
   try {
-    await duplicateTaskById(task.id, selectedDate.value)
+    await duplicateTaskById(task.id, task.due_date || selectedDate.value)
   } catch (err) {
     ui.notify(err?.message || 'The task could not be duplicated.', 'error')
   }
@@ -510,6 +723,52 @@ async function runConfirm() {
   }
 }
 
+async function runBulk(action) {
+  if (bulkBusy.value || !selectedIds.value.length) return
+  bulkBusy.value = true
+  try {
+    await action()
+    selectedIds.value = []
+    if (tab.value === 'all') await loadAll()
+  } catch (err) {
+    ui.notify(err?.message || 'The selected tasks could not be updated.', 'error')
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
+function bulkComplete() {
+  return runBulk(() => bulkCompleteTasks(selectedIds.value))
+}
+
+function bulkMove(toDate) {
+  if (!isValidISO(toDate)) {
+    ui.notify('Choose a valid date.', 'error')
+    return
+  }
+  return runBulk(() => bulkMoveTasks(selectedIds.value, toDate))
+}
+
+function bulkCategory(category) {
+  return runBulk(() => bulkUpdateTasks(selectedIds.value, { category }))
+}
+
+function bulkDelete() {
+  if (bulkBusy.value || !selectedIds.value.length) return
+  const ids = [...selectedIds.value]
+  openConfirm(
+    'Delete selected tasks?',
+    `${ids.length} ${ids.length === 1 ? 'task' : 'tasks'} and their subtasks will be removed from this device.`,
+    'Delete tasks',
+    async () => {
+      await bulkDeleteTasks(ids)
+      selectedIds.value = []
+      if (!selectedIds.value.length) selectionMode.value = false
+      if (tab.value === 'all') await loadAll()
+    }
+  )
+}
+
 function openMove() {
   moveTargetDate.value = addDays(selectedDate.value || today.value, 1)
   moveOpen.value = true
@@ -555,6 +814,9 @@ async function moveAllOverdue() {
 
 async function handleQuery() {
   const query = route.query || {}
+  if (query.tab === 'history' || query.tab === 'all') {
+    tab.value = query.tab
+  }
   if (query.date && isValidISO(String(query.date))) {
     selectedDate.value = String(query.date)
   }
@@ -571,7 +833,7 @@ async function handleQuery() {
     await router.replace({ path: '/planner', query: nextQuery })
     try {
       const task = await getTaskWithSubtasks(Number(query.task))
-      if (task) openEditor(task)
+      if (task) await openEditor(task)
     } catch {
       // The task may have been deleted since the link was made.
     }
@@ -581,10 +843,12 @@ async function handleQuery() {
 function applyRefresh() {
   if (ui.locked) return
   if (tab.value === 'day') loadDay()
+  else if (tab.value === 'all') loadAll()
   else loadHistory(true)
 }
 
 onMounted(async () => {
+  await loadCategories()
   await handleQuery()
   applyRefresh()
 })
@@ -593,9 +857,26 @@ watch(selectedDate, () => {
   if (tab.value === 'day') loadDay()
 })
 
+watch(
+  filters,
+  () => {
+    if (tab.value !== 'all') return
+    selectedIds.value = []
+    if (filterTimer) clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      filterTimer = null
+      loadAll()
+    }, 180)
+  },
+  { deep: true }
+)
+
 watch(tab, async value => {
   destroySortable()
+  selectionMode.value = false
+  selectedIds.value = []
   if (value === 'history') await loadHistory(true)
+  else if (value === 'all') await loadAll()
   else {
     await loadDay()
   }
@@ -603,10 +884,13 @@ watch(tab, async value => {
 
 watch(() => ui.tick, applyRefresh)
 watch(() => route.query, query => {
-  if (query.task || query.overdue || query.date) handleQuery()
+  if (query.task || query.overdue || query.date || query.tab) handleQuery()
 })
 
-onBeforeUnmount(destroySortable)
+onBeforeUnmount(() => {
+  if (filterTimer) clearTimeout(filterTimer)
+  destroySortable()
+})
 </script>
 
 <style scoped>
@@ -654,6 +938,10 @@ onBeforeUnmount(destroySortable)
   width: 4px;
   border-radius: 0 4px 4px 0;
   background: var(--task-color, var(--lavender));
+}
+
+.task-card.is-selected {
+  box-shadow: var(--clay-raised), 0 0 0 2px var(--clay);
 }
 
 .task-card.is-done {

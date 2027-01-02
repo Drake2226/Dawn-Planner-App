@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
-import { getDayTasks } from 'src/services/TaskService'
-import { countCompletedTasks, listAllTasks, listCompletedTasks } from 'src/database/repositories/taskRepository'
+import {
+  getDayTasks,
+  getFilteredTasks,
+  getOverdueTasks,
+  getUpcomingTasks
+} from 'src/services/TaskService'
+import { countCompletedTasks, listCompletedTasks } from 'src/database/repositories/taskRepository'
 import { addDays, todayISO } from 'src/utils/dates'
 import { PAGE_SIZE } from 'src/utils/constants'
 
@@ -12,8 +17,12 @@ export const useTasksStore = defineStore('tasks', {
     selectedDate: todayISO(),
     dayTasks: [],
     overdueTasks: [],
+    upcomingTasks: [],
+    allTasks: [],
     loadingDay: false,
+    loadingAll: false,
     dayToken: 0,
+    allToken: 0,
     historyItems: [],
     historyTotal: 0,
     historyHasMore: false,
@@ -37,16 +46,36 @@ export const useTasksStore = defineStore('tasks', {
       this.loadingDay = true
       try {
         this.today = todayISO()
-        const [tasks, all] = await Promise.all([getDayTasks(date), listAllTasks()])
+        const [tasks, overdue] = await Promise.all([
+          getDayTasks(date),
+          getOverdueTasks(this.today)
+        ])
         if (token !== this.dayToken) return
         this.selectedDate = date
         this.dayTasks = tasks
-        this.overdueTasks = all
-          .filter(task => task.due_date < this.today && ['pending', 'in_progress'].includes(task.status))
-          .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id)
+        this.overdueTasks = overdue
       } finally {
         if (token === this.dayToken) this.loadingDay = false
       }
+    },
+
+    async loadAll(filters = {}) {
+      const token = ++this.allToken
+      this.loadingAll = true
+      try {
+        this.today = todayISO()
+        const rows = await getFilteredTasks({ ...filters, today: this.today })
+        if (token !== this.allToken) return
+        this.allTasks = rows
+      } finally {
+        if (token === this.allToken) this.loadingAll = false
+      }
+    },
+
+    async loadUpcoming(limit = 20) {
+      this.today = todayISO()
+      this.upcomingTasks = await getUpcomingTasks(this.today, limit)
+      return this.upcomingTasks
     },
 
     shiftDay(amount) {

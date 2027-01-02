@@ -99,7 +99,9 @@ export function defaultSettings() {
       roadmap: true,
       goalReview: true,
       custom: true,
-      location: true
+      location: true,
+      ai: true,
+      shopping: true
     },
     lock: {
       enabled: false,
