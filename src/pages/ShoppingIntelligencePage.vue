@@ -1,16 +1,16 @@
 <template>
   <q-page class="page shopping-page">
-    <PageHeader eyebrow="Finance · Shopping Intelligence" title="AI Shopping Intelligence" subtitle="Plan around real prices, real stores and your budget.">
-      <template #actions>
-        <button type="button" class="btn btn-ghost btn-sm" @click="router.push('/finance')">
-          <ArrowLeft :size="15" /> Finance
-        </button>
-      </template>
-    </PageHeader>
+    <PageHeader
+      eyebrow="Finance · Shopping Intelligence"
+      title="AI Shopping Intelligence"
+      subtitle="Plan around real prices, real stores and your budget."
+      :back-to="shoppingBackTarget"
+      :back-label="shoppingBackLabel"
+    />
 
     <div class="stack">
       <!-- Module navigation -->
-      <div class="chip-row shopping-nav" role="tablist" aria-label="Shopping intelligence sections">
+      <div ref="shoppingNavEl" class="chip-row shopping-nav" role="tablist" aria-label="Shopping intelligence sections">
         <button
           v-for="tab in moduleTabsComputed"
           :key="tab.key"
@@ -26,16 +26,6 @@
           <span v-if="tab.count" class="shopping-nav__count">{{ tab.count }}</span>
         </button>
       </div>
-
-      <button type="button" class="shopping-module-btn" aria-label="Choose shopping module" @click="modulesSheetOpen = true">
-        <span class="icon-bubble icon-bubble--sm"><component :is="activeTabMeta.icon" :size="16" /></span>
-        <span class="grow" style="min-width: 0; text-align: left">
-          <span class="eyebrow" style="display: block">Module</span>
-          <strong class="shopping-module-btn__label">{{ activeTabMeta.label }}</strong>
-        </span>
-        <span v-if="activeTabMeta.count" class="shopping-nav__count">{{ activeTabMeta.count }}</span>
-        <ChevronDown :size="18" />
-      </button>
 
       <div class="shopping-session-bar">
         <div class="shopping-session-bar__meta">
@@ -784,24 +774,6 @@
       </template>
     </div>
 
-    <!-- Mobile module picker -->
-    <ClaySheet v-model="modulesSheetOpen" title="Shopping modules" subtitle="Choose where to work.">
-      <div class="shopping-module-grid">
-        <button
-          v-for="tab in moduleTabsComputed"
-          :key="tab.key"
-          type="button"
-          class="shopping-module-tile"
-          :class="{ 'shopping-module-tile--active': activeModule === tab.key }"
-          @click="chooseModule(tab.key)"
-        >
-          <component :is="tab.icon" :size="17" />
-          <span class="shopping-module-tile__label">{{ tab.label }}</span>
-          <span v-if="tab.count" class="shopping-nav__count">{{ tab.count }}</span>
-        </button>
-      </div>
-    </ClaySheet>
-
     <!-- Manual price sheet -->
     <ClaySheet v-model="manualSheet.open" title="Add observed store price" subtitle="Saved as an unverified branch-specific price.">
       <div class="stack-sm" v-if="manualSheet.variant">
@@ -1012,12 +984,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  ArrowLeft, Sparkles, ShoppingBasket, LayoutDashboard, Search, MapPin, Scale, ListChecks, ShoppingCart as ShoppingCartIcon, History,
+  Sparkles, ShoppingBasket, LayoutDashboard, Search, MapPin, Scale, ListChecks, ShoppingCart as ShoppingCartIcon, History,
   BellRing, Bell, Lightbulb, Plus, RefreshCw, LoaderCircle, CircleAlert, Info, Check, Trash2, ChevronRight, Barcode,
-  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus, ChevronDown
+  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -1058,6 +1030,7 @@ import { getSessionRecommendations, getShoppingDashboard } from 'src/services/sh
 import { saveJournalFile } from 'src/services/JournalStorage'
 
 const router = useRouter()
+const route = useRoute()
 const ui = useUiStore()
 const ai = useAiStore()
 
@@ -1079,7 +1052,9 @@ const moduleTabs = [
 ]
 
 const activeModule = ref('dashboard')
-const modulesSheetOpen = ref(false)
+const shoppingNavEl = ref(null)
+const shoppingBackTarget = computed(() => route.query.from === 'finance' ? '/finance' : '/more')
+const shoppingBackLabel = computed(() => route.query.from === 'finance' ? 'Finance' : 'More')
 const globalError = ref('')
 const categories = reactive({ top: [], children: [], all: [] })
 const session = ref(null)
@@ -1149,12 +1124,25 @@ const historyData = ref({ entries: [], stats: null })
 const historyLoading = ref(false)
 
 const moduleTabsComputed = computed(() => moduleTabs.map(tab => ({ ...tab, count: tab.countKey ? dashboard.value?.counts?.[tab.countKey] || 0 : 0 })))
-const activeTabMeta = computed(() => moduleTabsComputed.value.find(tab => tab.key === activeModule.value) || moduleTabsComputed.value[0])
 
-function chooseModule(key) {
-  modulesSheetOpen.value = false
-  switchModule(key)
+function revealActiveModule(smooth = true) {
+  const root = shoppingNavEl.value
+  if (!root) return
+  const active = root.querySelector('.chip--active')
+  if (!active) return
+  const rootRect = root.getBoundingClientRect()
+  const activeRect = active.getBoundingClientRect()
+  const fullyVisible = activeRect.left >= rootRect.left + 8 && activeRect.right <= rootRect.right - 8
+  if (fullyVisible) return
+  const activeCenter = activeRect.left - rootRect.left + root.scrollLeft + activeRect.width / 2
+  const target = Math.max(0, activeCenter - root.clientWidth / 2)
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  root.scrollTo({ left: target, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' })
 }
+
+watch(activeModule, () => {
+  nextTick(() => revealActiveModule(true))
+})
 
 function categoryLabel(slug) {
   const match = [...categories.all, ...categories.top].find(cat => cat.slug === slug)
@@ -2125,71 +2113,25 @@ onMounted(async () => {
   await loadDashboard()
   providerStatuses.value = listProviderStatuses()
   if (categorySlug.value) catalogCategory.value = categorySlug.value
+  nextTick(() => revealActiveModule(false))
 })
 </script>
 
 <style scoped>
+/* Shopping intelligence workspace */
 .shopping-nav {
-  padding-bottom: 2px;
+  gap: 7px;
+  padding: 2px 2px 4px;
+  margin: 0 0 2px;
 }
 .shopping-nav__chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.74rem;
-  padding: 7px 11px;
+  font-size: 0.76rem;
+  padding: 7px 12px;
   flex-shrink: 0;
   white-space: nowrap;
-}
-.shopping-module-btn {
-  display: none;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--clay-shadow-sm);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.shopping-module-btn__label {
-  display: block;
-  font-size: 0.86rem;
-  line-height: 1.25;
-}
-.shopping-module-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.shopping-module-tile {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 50px;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 15px;
-  background: var(--surface-muted);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.76rem;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-}
-.shopping-module-tile--active {
-  background: var(--clay);
-  color: var(--on-clay, #fffdf9);
-}
-.shopping-module-tile__label {
-  flex: 1;
-  min-width: 0;
-  line-height: 1.25;
 }
 .shopping-session-bar {
   display: flex;
@@ -2321,13 +2263,15 @@ onMounted(async () => {
   font-size: 0.78rem;
 }
 .shopping-provider-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
   padding: 4px 0;
 }
 .shopping-provider-row .badge {
-  flex-shrink: 0;
+  justify-self: start;
+  white-space: nowrap;
 }
 .shopping-provider-results {
   margin-top: 10px;
@@ -2495,14 +2439,6 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   cursor: pointer;
-}
-@media (max-width: 760px) {
-  .shopping-nav {
-    display: none;
-  }
-  .shopping-module-btn {
-    display: flex;
-  }
 }
 @media (max-width: 560px) {
   .shopping-field-row,

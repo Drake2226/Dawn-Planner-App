@@ -1,6 +1,6 @@
 <template>
   <q-page class="page page--with-fab">
-    <PageHeader title="Photo Journal" subtitle="A visual diary of moments you want to keep." :back="true" @back="router.push('/journal')">
+    <PageHeader title="Photo Journal" subtitle="A visual diary of moments you want to keep.">
       <template #actions>
         <button type="button" class="icon-btn" aria-label="Add photo entry from camera" @click="openNewSheet(true)">
           <Camera :size="20" />

@@ -9,10 +9,18 @@ function assertKnownTable(table) {
   return table
 }
 
+// Older or partially migrated devices can be missing optional tables. Backup
+// and overview operations skip absent tables instead of failing completely.
+async function getExistingTableNames() {
+  const rows = await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+  return new Set(rows.map(row => String(row.name)))
+}
+
 export async function exportDatabaseRows() {
+  const existing = await getExistingTableNames()
   const tables = {}
   for (const table of TABLE_NAMES) {
-    tables[table] = await query(`SELECT * FROM "${assertKnownTable(table)}"`)
+    tables[table] = existing.has(table) ? await query(`SELECT * FROM "${assertKnownTable(table)}"`) : []
   }
   return {
     app: 'Dawn Planner',
@@ -24,7 +32,10 @@ export async function exportDatabaseRows() {
 }
 
 export async function exportTableRows(table) {
-  return query(`SELECT * FROM "${assertKnownTable(table)}"`)
+  assertKnownTable(table)
+  const existing = await getExistingTableNames()
+  if (!existing.has(table)) return []
+  return query(`SELECT * FROM "${table}"`)
 }
 
 export async function getTableColumns(table) {
@@ -33,8 +44,10 @@ export async function getTableColumns(table) {
 }
 
 export async function clearAllTables() {
+  const existing = await getExistingTableNames()
   const items = []
   for (const table of [...TABLE_NAMES].reverse()) {
+    if (!existing.has(table)) continue
     items.push({ statement: `DELETE FROM "${table}"`, values: [] })
   }
   await runSet(items)
@@ -47,7 +60,8 @@ export async function restoreDatabaseRows(payload) {
 // Replaces only the chosen tables. Other tables keep their current data.
 export async function restoreSelectedTables(payload, selectedTables = TABLE_NAMES) {
   const tables = payload?.tables || {}
-  const selected = TABLE_NAMES.filter(table => selectedTables.includes(table))
+  const existing = await getExistingTableNames()
+  const selected = TABLE_NAMES.filter(table => selectedTables.includes(table) && existing.has(table))
   const items = []
   const counts = {}
 

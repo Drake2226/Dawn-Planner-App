@@ -1,6 +1,6 @@
 <template>
   <q-page class="page page--with-fab">
-    <PageHeader title="Guided Journaling" subtitle="Gentle prompts and structured reflection, at your pace." :back="true" @back="router.push('/journal')">
+    <PageHeader title="Guided Journaling" subtitle="Gentle prompts and structured reflection, at your pace.">
       <template #actions>
         <button v-if="!activeSession" type="button" class="icon-btn icon-btn--primary" aria-label="Add custom prompt" @click="openCustomPrompt">
           <Plus :size="21" />

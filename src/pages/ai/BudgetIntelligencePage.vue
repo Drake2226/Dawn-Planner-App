@@ -55,7 +55,7 @@
           </div>
           <p v-if="forecast?.isEstimate" class="ai-forecast-note">
             <TriangleAlert :size="14" />
-            <span>Estimate only — not a recorded transaction. {{ forecast.disclaimer }}</span>
+            <span>Forecast, not an actual record — future spending is not guaranteed.</span>
           </p>
         </section>
 

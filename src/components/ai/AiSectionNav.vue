@@ -1,18 +1,13 @@
 <template>
   <div class="ai-section-nav">
-    <nav
-      ref="scrollerEl"
-      class="chip-row ai-section-nav__row"
-      aria-label="Dawn AI sections"
-      :style="fadeStyle"
-      @scroll="updateScrollState"
-    >
+    <nav ref="scrollerEl" class="chip-row ai-section-nav__row" aria-label="Dawn AI sections">
       <router-link
         v-for="item in items"
         :key="item.to"
         :to="item.to"
         class="chip ai-section-nav__chip"
         :class="{ 'chip--active': isActive(item) }"
+        :aria-current="isActive(item) ? 'page' : undefined"
       >
         <component :is="item.icon" :size="14" aria-hidden="true" />
         <span>{{ item.label }}</span>
@@ -22,14 +17,12 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Sparkles, Sun, Wallet, Sprout, NotebookPen, CalendarRange, Settings2 } from 'lucide-vue-next'
 
 const route = useRoute()
 const scrollerEl = ref(null)
-const canScrollLeft = ref(false)
-const canScrollRight = ref(false)
 
 const items = [
   { label: 'Hub', to: '/ai', icon: Sparkles, exact: true },
@@ -41,38 +34,10 @@ const items = [
   { label: 'Settings', to: '/ai/settings', icon: Settings2 }
 ]
 
-const fadeStyle = computed(() => {
-  const size = '20px'
-  const mask = (value) => ({ WebkitMaskImage: value, maskImage: value })
-  if (canScrollLeft.value && canScrollRight.value) {
-    const value = `linear-gradient(to right, transparent 0, #000 ${size}, #000 calc(100% - ${size}), transparent 100%)`
-    return mask(value)
-  }
-  if (canScrollLeft.value) {
-    return mask(`linear-gradient(to right, transparent 0, #000 ${size}, #000 100%)`)
-  }
-  if (canScrollRight.value) {
-    return mask(`linear-gradient(to right, #000 0, #000 calc(100% - ${size}), transparent 100%)`)
-  }
-  return {}
-})
-
 function isActive(item) {
   const path = String(route.path || '')
   if (item.exact) return path === item.to
   return path === item.to || path.startsWith(`${item.to}/`)
-}
-
-function updateScrollState() {
-  const root = scrollerEl.value
-  if (!root) return
-  canScrollLeft.value = root.scrollLeft > 1
-  canScrollRight.value = root.scrollLeft + root.clientWidth < root.scrollWidth - 1
-}
-
-function handleResize() {
-  updateScrollState()
-  revealActive(false)
 }
 
 function revealActive(smooth = true) {
@@ -83,15 +48,15 @@ function revealActive(smooth = true) {
   const rootRect = root.getBoundingClientRect()
   const activeRect = active.getBoundingClientRect()
   const fullyVisible = activeRect.left >= rootRect.left + 12 && activeRect.right <= rootRect.right - 12
-  if (fullyVisible) {
-    updateScrollState()
-    return
-  }
+  if (fullyVisible) return
   const activeCenter = activeRect.left - rootRect.left + root.scrollLeft + activeRect.width / 2
   const target = Math.max(0, activeCenter - root.clientWidth / 2)
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   root.scrollTo({ left: target, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' })
-  if (!smooth || reduceMotion) updateScrollState()
+}
+
+function handleResize() {
+  revealActive(false)
 }
 
 watch(() => route.path, () => {
@@ -99,10 +64,7 @@ watch(() => route.path, () => {
 })
 
 onMounted(() => {
-  nextTick(() => {
-    revealActive(false)
-    updateScrollState()
-  })
+  nextTick(() => revealActive(false))
   window.addEventListener('resize', handleResize)
 })
 
@@ -114,11 +76,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .ai-section-nav {
   position: relative;
-  margin: -5px -2px 0;
 }
 .ai-section-nav__row {
-  margin: 0;
-  padding: 5px 2px 8px;
+  gap: 7px;
+  padding: 2px 2px 4px;
+  margin: 0 0 2px;
+  scrollbar-width: none;
+}
+.ai-section-nav__row::-webkit-scrollbar {
+  display: none;
 }
 .ai-section-nav__chip {
   display: inline-flex;
@@ -128,5 +94,6 @@ onBeforeUnmount(() => {
   font-size: 0.76rem;
   padding: 7px 12px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 </style>

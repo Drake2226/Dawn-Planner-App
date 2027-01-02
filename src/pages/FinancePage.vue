@@ -118,7 +118,7 @@
                   type="button"
                   class="tool-btn"
                   :aria-label="`Open ${tool.name}`"
-                  @click="router.push(tool.path)"
+                  @click="router.push(tool.path === '/finance/shopping' ? { path: tool.path, query: { from: 'finance' } } : tool.path)"
                 >
                   <span class="icon-bubble icon-bubble--sm" :class="`tone-${tool.tone}`">
                     <component :is="tool.icon" :size="18" />
@@ -341,7 +341,7 @@
             </div>
           </div>
           <div class="row-center" style="gap: 8px; flex-wrap: wrap; margin-top: 13px">
-            <button type="button" class="btn btn-primary" @click="router.push('/finance/shopping')">
+            <button type="button" class="btn btn-primary" @click="router.push({ path: '/finance/shopping', query: { from: 'finance' } })">
               <ShoppingBasket :size="16" /> Open AI Shopping Intelligence
             </button>
             <span class="tiny">Planned carts never become expenses until you confirm a purchase.</span>

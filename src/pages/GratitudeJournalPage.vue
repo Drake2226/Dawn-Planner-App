@@ -1,6 +1,6 @@
 <template>
   <q-page class="page page--with-fab">
-    <PageHeader title="Gratitude Journal" subtitle="Small good things, noticed and kept." :back="true" @back="router.push('/journal')">
+    <PageHeader title="Gratitude Journal" subtitle="Small good things, noticed and kept.">
       <template #actions>
         <button type="button" class="icon-btn" aria-label="Manage gratitude categories" @click="openCategorySheet">
           <Tags :size="20" />

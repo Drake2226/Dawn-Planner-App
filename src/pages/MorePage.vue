@@ -53,8 +53,8 @@
             role="button"
             tabindex="0"
             class="more-tile"
-            @click="router.push(item.to)"
-            @keydown.enter="router.push(item.to)"
+            @click="openMoreItem(item)"
+            @keydown.enter="openMoreItem(item)"
           >
             <div class="more-tile__top">
               <span class="more-tile__icon" :style="{ background: item.bg, color: 'var(--tone-ink)' }">
@@ -193,6 +193,11 @@ const sections = computed(() => [
     ]
   }
 ])
+
+function openMoreItem(item) {
+  if (item.to === '/finance/shopping') router.push({ path: item.to, query: { from: 'more' } })
+  else router.push(item.to)
+}
 
 function goProgress() {
   router.push(settings.gamification ? '/achievements' : '/settings')
