@@ -108,7 +108,7 @@ watch(
   { immediate: true }
 )
 
-const HIDDEN_FAB_ROUTES = ['settings', 'search', 'reminders', 'achievements', 'weekly', 'reading', 'goals', 'wellness']
+const HIDDEN_FAB_ROUTES = ['settings', 'search', 'reminders', 'achievements', 'weekly', 'reading', 'goals', 'wellness', 'finance-shopping', 'ai', 'ai-daily', 'ai-budget', 'ai-habits', 'ai-journal', 'ai-weekly', 'ai-settings']
 const FAB_TYPES = {
   home: 'task',
   planner: 'task',

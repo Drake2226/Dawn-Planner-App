@@ -6,7 +6,7 @@ import * as shoppingRepo from 'src/database/repositories/shoppingRepository'
 import { saveTransaction } from 'src/services/FinanceService'
 import { parseMoney, toMajor } from 'src/utils/money'
 import { isValidISO, todayISO } from 'src/utils/dates'
-import { packagesNeeded, unitPriceMinor, normalizeUnit } from 'src/utils/shopping/units'
+import { packagesNeeded, unitPriceMinor, normalizeUnit, displayUnit } from 'src/utils/shopping/units'
 import { evaluatePriceStatus, isVerifiedPriceStatus, priceStatusLabel } from 'src/utils/shopping/priceFreshness'
 
 function parsePriceMinor(value, currency = 'PHP') {
@@ -87,11 +87,13 @@ async function computeUnpurchasedListItem(item, { now = new Date() } = {}) {
     }
   }
   const lineTotal = Number(usable.price_minor) * packages
+  const unitInfo = unitPriceMinor(usable.price_minor, variant.package_quantity, variant.unit)
   return {
     ...base,
     line_total_minor: lineTotal,
     package_price_minor: Number(usable.price_minor),
-    unit_price_minor: usable.price_per_unit_minor ?? unitPriceMinor(usable.price_minor, variant.package_quantity, variant.unit)?.unitPriceMinor ?? null,
+    unit_price_minor: usable.price_per_unit_minor ?? unitInfo?.unitPriceMinor ?? null,
+    normalized_unit: unitInfo?.normalizedUnit || normalizeUnit(variant.unit),
     packages,
     package_quantity: variant.package_quantity,
     package_unit: variant.unit,
@@ -363,6 +365,7 @@ export function calculateCartSummary(items = []) {
       packages,
       line_total_minor: lineTotal,
       package_price_minor: raw.package_price_minor ?? null,
+      normalized_unit: displayUnit(raw.unit || 'pc'),
       price_status_label: priceStatusLabel(raw.price_status || 'unavailable'),
       is_estimated: Boolean(raw.price_status && !isVerifiedPriceStatus(raw.price_status)),
       group_key: groupKey({ ...raw, preferred_store_id: raw.preferred_store_id, preferred_branch_id: raw.preferred_branch_id }),

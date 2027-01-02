@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Your private AI layer" subtitle="Grounded in your real records. Local first, always under your control." />
+    <PageHeader eyebrow="Dawn AI" title="Your private AI layer" subtitle="Grounded in your records. Local first, under your control." />
 
     <div class="stack">
       <AiSectionNav />
@@ -20,9 +20,9 @@
           </button>
         </div>
         <div class="ai-hero__chips">
-          <span class="ai-hero__chip"><ShieldCheck :size="13" /> No provider keys in the app</span>
-          <span class="ai-hero__chip"><Cpu :size="13" /> Works offline with local analysis</span>
-          <span class="ai-hero__chip"><CheckCircle2 :size="13" /> Writes need confirmation</span>
+          <span class="ai-hero__chip"><ShieldCheck :size="13" /> No keys in the app</span>
+          <span class="ai-hero__chip"><Cpu :size="13" /> Works offline</span>
+          <span class="ai-hero__chip"><CheckCircle2 :size="13" /> Confirm before changes</span>
         </div>
       </ClayCard>
 
@@ -48,7 +48,7 @@
             ></textarea>
           </label>
           <div class="row-between" style="gap: 8px; flex-wrap: wrap">
-            <span class="tiny">Read questions run immediately. Changes only show a preview first.</span>
+            <span class="tiny">Questions answer immediately. Changes are previewed first.</span>
             <div class="row-center" style="gap: 8px">
               <button v-if="feed.length" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="newChat">
                 <Plus :size="15" /> New
@@ -69,8 +69,8 @@
           <p v-if="!ai.preferences?.ai_enabled || !ai.hasProvider" class="ai-local-note">
             <Info :size="14" />
             <span>
-              {{ !ai.preferences?.ai_enabled ? 'Dawn AI provider use is off in settings.' : 'No AI gateway is configured.' }}
-              Local deterministic answers and safe command previews still work. AI suggestions need a configured gateway and consent.
+              {{ !ai.preferences?.ai_enabled ? 'AI provider use is off.' : 'No AI gateway configured.' }}
+              Local answers and safe previews still work. Add a gateway for AI suggestions.
             </span>
           </p>
         </ClayCard>
@@ -109,7 +109,7 @@
               <template v-if="entry.response.source === 'ai' && entry.response.meta?.provider"> · {{ entry.response.meta.provider }}{{ entry.response.meta?.model ? ` / ${entry.response.meta.model}` : '' }}</template>
             </p>
             <p v-if="entry.response.source === 'ai'" class="tiny ai-answer__basis">
-              AI suggestions may be imperfect. Check important figures against the module.
+              AI suggestions may be imperfect — verify key figures.
             </p>
           </ClayCard>
 
@@ -159,7 +159,7 @@
       </section>
 
       <p class="tiny ai-footnote">
-        Dawn AI separates local deterministic analysis, cached results and AI suggestions. Forecasts are estimates. Provider requests only include the compact data you allow in settings.
+        Local analysis, cached results, forecasts and AI suggestions are labeled separately. Only the data you allow in settings is sent.
       </p>
     </div>
 
@@ -228,7 +228,7 @@ const features = [
   { label: 'Habit Intelligence', desc: 'Consistency, weekday patterns and goal links.', icon: Sprout, bg: 'var(--mint)', to: '/ai/habits' },
   { label: 'Journal Intelligence', desc: 'Consent-first reflection without diagnoses.', icon: NotebookPen, bg: 'var(--rose)', to: '/ai/journal' },
   { label: 'Weekly Life Review', desc: 'Your week compared with real records.', icon: CalendarRange, bg: 'var(--lavender)', to: '/ai/weekly' },
-  { label: 'AI Settings', desc: 'Providers, sharing, consent and data controls.', icon: Settings2, bg: 'var(--sky)', to: '/ai/settings' }
+  { label: 'AI Settings', desc: 'Providers, consent and data controls.', icon: Settings2, bg: 'var(--sky)', to: '/ai/settings' }
 ]
 
 const statusTitle = computed(() => {
@@ -242,11 +242,11 @@ const statusTitle = computed(() => {
 const statusSubtitle = computed(() => {
   if (!ai.preferences) return 'Checking your device settings.'
   if (ai.localOnly) {
-    return 'Every feature still works with deterministic local analysis. Add a gateway URL in settings to enable AI wording.'
+    return 'Local analysis works for every feature. Add a gateway in settings for AI wording.'
   }
   const provider = ai.status?.defaultProvider
   const model = provider?.model && provider.model !== 'default' ? ` (${provider.model})` : ''
-  return `AI features can use ${provider?.name || 'your gateway'}${model}. Prompts only include what your sharing toggles allow.`
+  return `Using ${provider?.name || 'your gateway'}${model}. Only data allowed in settings is sent.`
 })
 
 const moduleLabels = {

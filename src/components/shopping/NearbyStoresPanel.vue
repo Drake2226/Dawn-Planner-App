@@ -14,7 +14,7 @@
         </button>
       </div>
       <p class="tiny" style="line-height: 1.45; margin-bottom: 8px">
-        Location permission is requested only when you tap Use my location. If permission is denied or you are offline, search for a place, enter coordinates, or tap the map to choose a center.
+        Permission is requested only when you tap Use my location. You can also search, enter coordinates, or tap the map.
       </p>
 
       <div class="nearby-search-row">
@@ -66,7 +66,7 @@
           </select>
         </label>
         <label v-if="radiusSelect === 'custom'" class="field" style="margin: 0; flex: 1; min-width: 130px">
-          <span class="field-label">Custom radius (km, up to 50)</span>
+          <span class="field-label">Custom radius (km, max 50)</span>
           <input v-model.trim="customRadiusKm" class="field-input" type="number" inputmode="decimal" min="0.5" max="50" step="0.5" @change="applyCustomRadius" />
         </label>
         <label class="nearby-map-toggle">
@@ -79,9 +79,9 @@
     <ClayCard padding="sm">
       <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
         <div class="grow">
-          <p class="eyebrow">Nearby grocery establishments</p>
+          <p class="eyebrow">Nearby grocery stores</p>
           <p class="tiny" style="margin-top: 2px; line-height: 1.45">
-            Discovered branches come from OpenStreetMap. Price availability is separate from discovery; missing prices are never invented.
+            Branches from OpenStreetMap. Missing prices stay unavailable — never invented.
           </p>
         </div>
         <button type="button" class="btn btn-soft btn-sm" :disabled="discovering || !location" @click="refreshNearby">
@@ -102,8 +102,8 @@
         @update:center="onMapCenter"
         @refresh="refreshNearby"
       />
-      <p v-if="cachedAt" class="tiny" style="margin-top: 7px; line-height: 1.4">
-        <Clock3 :size="12" /> Results timestamp: {{ formatWhen(cachedAt) }}. Cached store data remains available offline with its original timestamp.
+      <p v-if="cachedAt" class="tiny nearby-cached">
+        <Clock3 :size="12" /> Cached {{ formatWhen(cachedAt) }} · available offline with original timestamp.
       </p>
     </ClayCard>
   </div>
@@ -216,8 +216,8 @@ async function loadCached() {
       providerStatus.value = {
         key: 'cache', label: 'Cached branches', available: stores.value.length ? true : null,
         message: stores.value.length
-          ? 'Showing cached store branches. Set a location and refresh to discover nearby stores and distances.'
-          : 'No cached grocery branches yet. Set a location and refresh to discover nearby establishments.'
+          ? 'Cached branches shown. Set a location and refresh for nearby stores and distances.'
+          : 'No cached branches. Set a location and refresh to discover stores.'
       }
       cachedAt.value = null
     }
@@ -230,7 +230,7 @@ async function loadCached() {
 
 async function discover(refresh = true) {
   if (!location.value) {
-    locationError.value = 'Choose a location first (device location, place search, manual coordinates, or map tap).'
+    locationError.value = 'Choose a location first: device location, place search, coordinates, or map tap.'
     return
   }
   discovering.value = true
@@ -279,7 +279,7 @@ async function useDeviceLocation() {
     const pos = await getDeviceLocation()
     await persistLocation({ latitude: pos.latitude, longitude: pos.longitude, label: pos.label || 'Current location', source: 'device' }, { refresh: true })
   } catch (error) {
-    locationError.value = String(error?.message || 'Location permission was denied or unavailable. Search for a place or enter coordinates manually.')
+    locationError.value = String(error?.message || 'Location unavailable. Search a place or enter coordinates.')
   } finally {
     locating.value = false
   }
@@ -292,9 +292,9 @@ async function searchPlace() {
   placeResults.value = []
   try {
     placeResults.value = await searchLocations(placeQuery.value, { limit: 6 })
-    if (!placeResults.value.length) locationError.value = 'No matching places found. Try a nearby city/municipality or enter coordinates manually.'
+    if (!placeResults.value.length) locationError.value = 'No matching places. Try a nearby city or enter coordinates.'
   } catch (error) {
-    locationError.value = String(error?.message || 'Place search failed. Check your connection or enter coordinates manually.')
+    locationError.value = String(error?.message || 'Place search failed. Check your connection or enter coordinates.')
   } finally {
     searching.value = false
   }
@@ -371,6 +371,17 @@ onMounted(loadInitial)
   gap: 7px;
   align-items: center;
   flex-wrap: wrap;
+}
+.nearby-cached {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 7px;
+  line-height: 1.4;
+}
+.nearby-cached svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .nearby-result-list {
   margin-top: 7px;

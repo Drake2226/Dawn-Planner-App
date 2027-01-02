@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Daily Planning Assistant" subtitle="A realistic plan built around your real tasks, events and habits." />
+    <PageHeader eyebrow="Dawn AI" title="Daily Planning Assistant" subtitle="A realistic plan from your tasks, events and habits." />
 
     <div class="stack">
       <AiSectionNav />
@@ -17,7 +17,7 @@
           <div class="grow">
             <p class="strong" style="font-size: 0.9rem">Plan for {{ selectedDateLabel }}</p>
             <p class="tiny" style="margin-top: 2px; line-height: 1.45">
-              Nothing is added automatically. Accept each suggestion to schedule it in Tasks or Time Blocks.
+              Nothing is added until you accept an item.
             </p>
           </div>
         </div>
@@ -32,7 +32,7 @@
           </button>
         </div>
         <p v-if="!ai.hasProvider || !ai.preferences?.ai_enabled" class="ai-local-hint">
-          <Info :size="14" /> AI gateway is not active, so Dawn AI builds a deterministic local plan. It is labeled as local analysis below.
+          <Info :size="14" /> AI gateway off — using local deterministic planning.
         </p>
       </ClayCard>
 
@@ -167,7 +167,7 @@
                 </button>
               </div>
               <p v-else-if="item.status === 'accepted'" class="tiny" style="margin-top: 8px">
-                Added to {{ item.item_type === 'task' ? 'your task schedule' : 'Time Blocks' }}. Edit it in its module.
+                Added to {{ item.item_type === 'task' ? 'Tasks' : 'Time Blocks' }}. Edit it in its module.
               </p>
             </ClayCard>
           </div>
@@ -236,7 +236,7 @@
           <div class="row-start" style="gap: 8px">
             <Info :size="16" class="muted" style="flex-shrink: 0; margin-top: 1px" />
             <p class="tiny" style="line-height: 1.5">
-              Accepting a task checks live conflict rules in TaskService first. Other items become Time Blocks. Existing events and timed tasks stay fixed and are never moved automatically.
+              Accepting a task checks conflicts in Tasks; other items become Time Blocks. Existing events and timed tasks never move.
             </p>
           </div>
         </ClayCard>
@@ -309,13 +309,13 @@ const acceptedCount = computed(() => items.value.filter(item => item.status === 
 const sourceLabel = computed(() => {
   const summary = plan.value?.context_summary || {}
   if (summary.source === 'ai') return 'AI suggestion'
-  return 'Local deterministic plan'
+  return 'Local plan'
 })
 const fallbackLabel = computed(() => {
   const reason = plan.value?.context_summary?.fallbackReason
-  if (reason === 'ai_disabled') return 'AI is off in settings'
-  if (reason === 'sharing_disabled') return 'Task or calendar sharing is off'
-  if (reason === 'no_provider') return 'No AI gateway configured'
+  if (reason === 'ai_disabled') return 'AI off in settings'
+  if (reason === 'sharing_disabled') return 'Task/calendar sharing off'
+  if (reason === 'no_provider') return 'No gateway configured'
   if (reason === 'local') return ''
   return reason ? 'Built on this device' : ''
 })

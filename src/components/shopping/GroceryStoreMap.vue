@@ -9,7 +9,7 @@
         <Maximize2 :size="16" /> Fit stores
       </button>
     </div>
-    <p v-if="!center" class="grocery-map-hint">Choose a location first. Map tiles need internet; cached store locations and manual coordinates work offline.</p>
+    <p v-if="!center" class="grocery-map-hint">Choose a location first. Map tiles need internet; cached stores and coordinates work offline.</p>
     <p v-else-if="allowCenterClick" class="grocery-map-hint">Tap the map to move the search center, or select a store marker.</p>
   </div>
 </template>
@@ -111,7 +111,7 @@ function createPopup(store) {
   if (store.opening_hours) rows.push(['Hours', `${store.opening_hours}${store.opening_hours_source ? ` (${store.opening_hours_source})` : ''}`])
   rows.push(['Pricing', priceAvailabilityText(store)])
   if (store.last_price_sync_at) rows.push(['Last price sync', String(store.last_price_sync_at).slice(0, 10)])
-  if (store.address === '' && !store.opening_hours) rows.push(['Details', 'Some business details are not present in OpenStreetMap; nothing was guessed.'])
+  if (store.address === '' && !store.opening_hours) rows.push(['Details', 'Address and hours not in OpenStreetMap.'])
   for (const [label, value] of rows) {
     const line = document.createElement('p')
     line.className = 'grocery-popup__row'

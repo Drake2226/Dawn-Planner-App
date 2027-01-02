@@ -18,7 +18,7 @@
       <p v-if="item.status && item.status !== 'active'" class="tiny" style="margin-top: 6px">Status: {{ item.status }}</p>
     </ClayCard>
   </div>
-  <p v-else class="tiny ai-empty-note">No suggestions right now. Suggestions are only created from recorded data and are never applied automatically.</p>
+  <p v-else class="tiny ai-empty-note">No suggestions right now. Created only from recorded data; never applied automatically.</p>
 </template>
 
 <script setup>

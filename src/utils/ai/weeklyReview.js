@@ -370,7 +370,7 @@ export function buildWeeklySnapshot({
     previousWeekStart: prevStart,
     previousWeekEnd: prevEnd,
     today,
-    actualsNote: 'All figures are computed from recorded app data for the date ranges shown. Forecasts are labeled separately.',
+    actualsNote: 'Computed from recorded data for the date ranges shown. Forecasts are labeled separately.',
     tasks: taskSection(tasks, start, end, prevStart, prevEnd),
     events: eventSection(events, start, end, prevStart, prevEnd),
     habits: habitSection(habits, goalsById, start, end, today, prevStart, prevEnd),

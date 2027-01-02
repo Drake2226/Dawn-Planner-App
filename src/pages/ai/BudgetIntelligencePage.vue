@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Budget Intelligence" subtitle="Patterns, anomalies and forecasts from your recorded money data." />
+    <PageHeader eyebrow="Dawn AI" title="Budget Intelligence" subtitle="Patterns, anomalies and forecasts from recorded money data." />
 
     <div class="stack">
       <AiSectionNav />
@@ -55,7 +55,7 @@
           </div>
           <p v-if="forecast?.isEstimate" class="ai-forecast-note">
             <TriangleAlert :size="14" />
-            <span>Forecast is a projection, not an actual record: {{ forecast.disclaimer }}</span>
+            <span>Estimate only — not a recorded transaction. {{ forecast.disclaimer }}</span>
           </p>
         </section>
 
@@ -104,7 +104,7 @@
               </div>
             </ClayCard>
           </div>
-          <p class="tiny" style="margin: 6px 2px 0; line-height: 1.45">Flags are deterministic checks on your records for review — they are not accusations.</p>
+          <p class="tiny" style="margin: 6px 2px 0; line-height: 1.45">Local checks for review — not accusations.</p>
         </section>
 
         <!-- Ask -->
@@ -152,7 +152,7 @@
           <ClayCard :tone="insight && insight.evidence?.source === 'ai' ? 'lavender' : 'surface'" padding="md">
             <div v-if="insight" class="stack-sm">
               <div class="row-center" style="gap: 6px; flex-wrap: wrap">
-                <AiSourceBadge :source="insight.evidence?.source || 'local'" :label="insight.evidence?.source === 'ai' ? 'AI suggestion' : 'Local deterministic summary'" />
+                <AiSourceBadge :source="insight.evidence?.source || 'local'" :label="insight.evidence?.source === 'ai' ? 'AI suggestion' : 'Local summary'" />
                 <span class="tiny grow">{{ formatWhen(insight.created_at) }}</span>
                 <button type="button" class="icon-btn icon-btn--sm" aria-label="Delete this insight" :disabled="deletingId === insight.id" @click="removeInsight(insight.id)">
                   <Trash2 :size="15" />
@@ -166,11 +166,11 @@
                 {{ insight.evidence.fallbackReason ? `Built on this device (${fallbackReason(insight.evidence.fallbackReason)}).` : 'Built on this device from the same records.' }}
               </p>
               <p v-else-if="insight.evidence?.provider" class="tiny">
-                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from your shared budget facts. Check figures against the records above.
+                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from shared budget facts. Verify against the records.
               </p>
             </div>
             <p v-else class="tiny" style="line-height: 1.5">
-              No insight saved for {{ isCurrentMonth ? 'this month' : monthLabel }} yet. Generate one to get a short grounded summary. It works offline with local analysis and uses AI only when configured.
+              No insight for {{ isCurrentMonth ? 'this month' : monthLabel }} yet. Generate a short summary from your records.
             </p>
             <div class="ai-insight-actions">
               <button type="button" class="btn btn-primary btn-sm" :disabled="generating" @click="generate">
@@ -183,7 +183,7 @@
               </button>
             </div>
             <p class="tiny" style="margin-top: 8px; line-height: 1.45">
-              Dawn AI does not move money, pay bills, edit budgets or record transactions. Suggestions are informational only.
+              Suggestions only — Dawn AI never moves money or edits records.
             </p>
           </ClayCard>
         </section>
@@ -198,7 +198,7 @@
       </template>
     </div>
 
-    <ClaySheet v-model="historyOpen" title="Past budget insights" subtitle="Stored on this device. Delete any you no longer want.">
+    <ClaySheet v-model="historyOpen" title="Past budget insights" subtitle="Stored on this device.">
       <div v-if="!history.length" class="empty-inline">No saved budget insights yet.</div>
       <div v-else class="stack-sm">
         <div v-for="row in history" :key="row.id" class="ai-history-row">
@@ -284,7 +284,7 @@ function formatWhen(value) {
   }
 }
 function fallbackReason(reason) {
-  return { ai_disabled: 'AI is off in settings', sharing_disabled: 'finance sharing is off', no_provider: 'no AI gateway configured', local: 'local only' }[reason] || reason
+  return { ai_disabled: 'AI off', sharing_disabled: 'finance sharing off', no_provider: 'no gateway', local: 'local only' }[reason] || reason
 }
 
 async function load() {

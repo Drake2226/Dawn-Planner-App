@@ -44,11 +44,11 @@ export function listProviderStatuses() {
       available: provider.key === 'community' ? true : provider.configured,
       message: provider.configured
         ? provider.key === 'open_prices'
-          ? 'Crowdsourced price observations via Open Prices/Open Food Facts; not branch-specific unless stated.'
-          : 'Local observations available.'
+          ? 'Crowdsourced PHP prices. Not branch-specific.'
+          : 'Manual and verified community prices on this device.'
         : provider.key === 'government_reference'
-          ? 'Reference price feeds only; never shown as branch-specific store prices.'
-          : 'No authorized live pricing feed configured. Store remains discoverable; prices show as unavailable unless verified community/manual observations exist.'
+          ? 'Reference data only — never branch selling prices.'
+          : 'No authorized live price feed. Prices show unavailable unless observed.'
     }
   })
 }
@@ -170,8 +170,8 @@ export async function refreshPrices({
         available: Boolean(status?.available && provider.key === 'community'),
         observations: [],
         message: provider.key === 'community'
-          ? 'Stored manual/community observations are included from this device.'
-          : status?.message || 'No authorized live pricing feed configured.'
+          ? 'Manual/community prices from this device.'
+          : status?.message || 'No authorized live price feed.'
       })
     }
     if (!text) providerResults.push({

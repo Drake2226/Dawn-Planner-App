@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Weekly Life Review" subtitle="Compare real records from a week with the week before." />
+    <PageHeader eyebrow="Dawn AI" title="Weekly Life Review" subtitle="Compare a week's real records with the week before." />
 
     <div class="stack">
       <AiSectionNav />
@@ -33,7 +33,7 @@
             <div class="grow">
               <p class="strong" style="font-size: 0.9rem">{{ reviewActionTitle }}</p>
               <p class="tiny" style="margin-top: 2px; line-height: 1.45">
-                {{ review ? 'Generate a fresh review to replace the one shown. Past reviews stay in history until deleted.' : 'Build a weekly review from your recorded tasks, habits, budget and more.' }}
+                {{ review ? 'Generate a new review to replace this one; past reviews stay in history.' : 'Build a review from your tasks, habits, budget and more.' }}
               </p>
             </div>
           </div>
@@ -51,10 +51,10 @@
             </button>
           </div>
           <p v-if="!ai.hasProvider || !ai.preferences?.ai_enabled" class="ai-local-hint">
-            <Info :size="14" /> AI gateway is not active, so Dawn AI writes the review with deterministic local analysis. It is labeled as local below.
+            <Info :size="14" /> AI gateway off — using local deterministic analysis.
           </p>
           <p v-if="ai.preferences && !ai.preferences.journal_analysis_enabled" class="ai-local-hint">
-            <ShieldCheck :size="14" /> Journal analysis is off, so journal entries are not part of this review.
+            <ShieldCheck :size="14" /> Journal analysis is off — entries are excluded from this review.
           </p>
         </ClayCard>
 
@@ -62,7 +62,7 @@
           <!-- Report -->
           <ClayCard :tone="reportSource === 'ai' ? 'lavender' : 'surface'" padding="md">
             <div class="row-center" style="gap: 6px; flex-wrap: wrap">
-              <AiSourceBadge :source="reportSource" :label="reportSource === 'ai' ? 'AI suggestion · review before relying on it' : 'Local deterministic review'" />
+              <AiSourceBadge :source="reportSource" :label="reportSource === 'ai' ? 'AI suggestion · verify before use' : 'Local review'" />
               <span v-if="review.status === 'saved'" class="badge badge--mint"><CheckCircle2 :size="12" /> Reflection saved</span>
               <span class="tiny grow">{{ formatWhen(review.created_at) }}</span>
             </div>
@@ -103,7 +103,7 @@
               <ClayCard tone="lavender" padding="sm">
                 <p class="eyebrow">Journal</p>
                 <p class="ai-stat-value">{{ snapJournal.included ? snapJournal.entryCount : 'Off' }}</p>
-                <p class="tiny">{{ snapJournal.included ? `included entries across ${snapJournal.activeDays} ${snapJournal.activeDays === 1 ? 'day' : 'days'}` : 'Journal analysis is off or not included.' }}</p>
+                <p class="tiny">{{ snapJournal.included ? `entries across ${snapJournal.activeDays} ${snapJournal.activeDays === 1 ? 'day' : 'days'}` : 'Journal analysis off or excluded.' }}</p>
               </ClayCard>
             </div>
 
@@ -124,7 +124,7 @@
               </div>
               <p v-if="(snapGoals.atRisk || []).length" class="ai-at-risk">
                 <TriangleAlert :size="14" />
-                <span>{{ snapGoals.atRisk.length }} goal{{ snapGoals.atRisk.length === 1 ? '' : 's' }} approaching target date below 70% progress: {{ snapGoals.atRisk.map(goal => goal.title).join(', ') }}.</span>
+                <span>{{ snapGoals.atRisk.length }} goal{{ snapGoals.atRisk.length === 1 ? '' : 's' }} near target date below 70%: {{ snapGoals.atRisk.map(goal => goal.title).join(', ') }}.</span>
               </p>
               <p class="tiny" style="margin-top: 8px; line-height: 1.45">{{ snapshot.actualsNote || 'All figures are computed from recorded app data for the date ranges shown.' }}</p>
             </ClayCard>
@@ -182,7 +182,7 @@
           <!-- Reflection -->
           <ClayCard padding="md">
             <label class="field" style="margin-bottom: 8px">
-              <span class="field-label">Your reflection (stays on this device)</span>
+              <span class="field-label">Your reflection (stays on device)</span>
               <textarea
                 v-model="reflectionDraft"
                 class="field-textarea"
@@ -205,7 +205,7 @@
           </ClayCard>
 
           <p class="tiny ai-footnote">
-            Weekly reviews use real records only. Budget figures are recorded transactions, not forecasts. AI wording is a suggestion; suggestions never change data. Dawn AI does not diagnose health or mental health conditions.
+            Real records only. Budget figures are actuals, not forecasts. AI wording is a suggestion and never changes data. Not a diagnosis.
           </p>
         </template>
 
@@ -221,13 +221,13 @@
       </template>
     </div>
 
-    <ClaySheet v-model="historyOpen" title="Weekly review history" subtitle="Every review stays on this device until you delete it.">
+    <ClaySheet v-model="historyOpen" title="Weekly review history" subtitle="Stays on this device.">
       <div v-if="!reviews.length" class="empty-inline">No weekly reviews yet.</div>
       <div v-else class="stack-sm">
         <div v-for="row in reviews" :key="row.id" class="ai-history-row">
           <button type="button" class="ai-history-main" @click="openReviewWeek(row.week_start)">
             <span class="strong">{{ formatDate(row.week_start) }} – {{ formatDate(row.week_end) }}</span>
-            <span class="tiny">{{ row.report?.source === 'ai' ? 'AI-assisted' : 'Local deterministic' }} · {{ row.status === 'saved' ? 'Reflection saved' : 'Generated' }} · {{ formatWhen(row.created_at) }}</span>
+            <span class="tiny">{{ row.report?.source === 'ai' ? 'AI-assisted' : 'Local review' }} · {{ row.status === 'saved' ? 'Reflection saved' : 'Generated' }} · {{ formatWhen(row.created_at) }}</span>
           </button>
           <button type="button" class="icon-btn icon-btn--sm" aria-label="Delete review" @click="removeReview(row.id)">
             <Trash2 :size="16" />
@@ -283,8 +283,8 @@ const reviewActionTitle = computed(() => {
 })
 const emptyReviewText = computed(() => (
   isCurrentWeek.value
-    ? "Generate a review to compare this week's tasks, habits, spending, goals and focus with last week."
-    : "Generate a review to compare the selected week's tasks, habits, spending, goals and focus with the week before."
+    ? "Generate a review to compare this week's records with last week."
+    : "Generate a review to compare the selected week's records with the week before."
 ))
 const noSpendingText = computed(() => (
   isCurrentWeek.value
@@ -338,7 +338,7 @@ function moduleLabel(module) {
   return { tasks: 'Tasks', habits: 'Habits', goals: 'Goals', budget: 'Budget', journal: 'Journal', focus: 'Focus', events: 'Calendar', wellness: 'Wellness' }[module] || titleCase(module)
 }
 function fallbackReason(reason) {
-  return { ai_disabled: 'Built locally because AI is off in settings.', sharing_disabled: 'Built locally because module sharing is off.', no_provider: 'Built locally because no AI gateway is configured.', local: 'Built locally from the same snapshot.' }[reason] || ''
+  return { ai_disabled: 'Built locally: AI off in settings.', sharing_disabled: 'Built locally: module sharing off.', no_provider: 'Built locally: no gateway configured.', local: 'Built locally from the same snapshot.' }[reason] || ''
 }
 function formatWhen(value) {
   if (!value) return ''

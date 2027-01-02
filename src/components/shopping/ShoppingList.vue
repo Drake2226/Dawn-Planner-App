@@ -59,7 +59,7 @@
           </div>
         </div>
         <p class="tiny" style="margin-top: 8px; line-height: 1.45">
-          Totals are recalculated on this device from stored price observations using integer minor units. Planned lists are not expenses.
+          Totals recalculate on this device from stored prices. Planned lists are not expenses.
         </p>
       </ClayCard>
 
@@ -70,7 +70,7 @@
           <button type="button" class="text-link" @click="showAdd = !showAdd">{{ showAdd ? 'Hide' : 'Show form' }}</button>
         </div>
         <div v-if="showAdd" class="shopping-list__add">
-          <div class="field-row">
+          <div class="field-row shopping-field-row">
             <label class="field">
               <span class="field-label">Product name</span>
               <input v-model.trim="addForm.product_name" class="field-input" type="text" maxlength="140" placeholder="e.g. Rice 5 kg" @keydown.enter.prevent="addItem" />
@@ -80,7 +80,7 @@
               <input v-model.trim="addForm.quantity" class="field-input" type="number" inputmode="decimal" min="0.01" step="any" />
             </label>
           </div>
-          <div class="field-row">
+          <div class="field-row shopping-field-row">
             <label class="field">
               <span class="field-label">Unit</span>
               <select v-model="addForm.unit" class="field-select">
@@ -95,7 +95,7 @@
               </select>
             </label>
           </div>
-          <p class="tiny" style="line-height: 1.4">Dawn Planner matches catalog products by name/barcode so prices can be calculated. Unmatched custom items have no price until you enter the actual price at purchase.</p>
+          <p class="tiny" style="line-height: 1.4">Catalog matches by name/barcode so prices can be calculated. Custom items stay unpriced until you enter the actual price.</p>
           <button type="button" class="btn btn-primary btn-sm" style="margin-top: 7px" :disabled="saving || !addForm.product_name" @click="addItem">
             <Plus :size="14" /> Add to list
           </button>
@@ -125,10 +125,10 @@
 
       <div v-if="list.items.length" class="shopping-list__confirm">
         <button type="button" class="btn btn-primary btn-block" :disabled="confirming || list.status === 'completed'" @click="openConfirm">
-          <ShoppingBag :size="16" /> {{ list.status === 'completed' ? 'Purchase already confirmed' : 'Confirm purchase & record expense' }}
+          <ShoppingBag :size="16" /> {{ list.status === 'completed' ? 'Purchase already confirmed' : 'Confirm & record expense' }}
         </button>
         <p class="tiny" style="margin-top: 6px; line-height: 1.45; text-align: center">
-          Only after you confirm will one actual expense be recorded in Finance. You can enter actual prices paid for any unpriced items.
+          Confirmation records one Finance expense. Enter actual prices for unpriced items first.
         </p>
       </div>
     </template>
@@ -136,9 +136,9 @@
     <ClaySheet v-model="confirmOpen" title="Confirm purchase" subtitle="This records one actual expense in Finance.">
       <div class="stack-sm">
         <p class="tiny" style="line-height: 1.5">
-          Review the total and enter any missing actual prices. Nothing has been recorded as an expense yet.
+          Review the total and enter any missing actual prices. Nothing is recorded yet.
         </p>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field">
             <span class="field-label">Purchase date</span>
             <input v-model="confirmForm.purchaseDate" class="field-input" type="date" />
@@ -154,7 +154,7 @@
         <div v-if="missingItems.length" class="stack-sm">
           <p class="strong" style="font-size: 0.8rem">Actual prices for unpriced items</p>
           <label v-for="item in missingItems" :key="item.id" class="field" style="margin: 0">
-            <span class="field-label">{{ item.product_name }} ({{ item.quantity }} {{ item.unit }}) — total paid ₱</span>
+            <span class="field-label">{{ item.product_name }} ({{ item.quantity }} {{ item.unit }}) — total paid ({{ list?.currency || 'PHP' }})</span>
             <input v-model.trim="confirmForm.actualPrices[item.id]" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Required" />
           </label>
         </div>
@@ -172,7 +172,7 @@
         <button type="button" class="btn btn-primary" :disabled="confirming" @click="confirmPurchase">
           <LoaderCircle v-if="confirming" :size="16" class="spin" />
           <Check v-else :size="16" />
-          {{ confirming ? 'Recording…' : 'Confirm & record expense' }}
+          {{ confirming ? 'Recording…' : 'Confirm expense' }}
         </button>
       </template>
     </ClaySheet>
@@ -192,7 +192,7 @@ import {
   addListItem, confirmListPurchase, deleteList, duplicateList, getList, removeListItem,
   setListItemPurchased, updateList, updateListItem
 } from 'src/services/shopping/shoppingListService'
-import { listCachedStores } from 'src/services/shopping/groceryStoreService'
+import { getSelectedBranches, listCachedStores } from 'src/services/shopping/groceryStoreService'
 import { searchCatalog } from 'src/services/shopping/productService'
 import { listAccounts } from 'src/services/AccountService'
 import { todayISO } from 'src/utils/dates'
@@ -231,12 +231,28 @@ function branchLabel(branch) {
   return `${branch.name}${branch.branch_name ? ` · ${branch.branch_name}` : ''}`
 }
 
+async function loadBranches() {
+  try {
+    if (list.value?.session_id) {
+      const selected = await getSelectedBranches(list.value.session_id)
+      if (selected?.length) {
+        branches.value = selected
+        return
+      }
+    }
+  } catch {
+    // fall through to cached stores
+  }
+  try { branches.value = await listCachedStores() } catch { branches.value = [] }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     list.value = await getList(props.listId)
     if (list.value) budgetDraft.value = list.value.budget_minor !== null && list.value.budget_minor !== undefined ? String(list.value.budget_minor / 100) : ''
+    await loadBranches()
   } catch (err) {
     error.value = String(err?.message || 'Could not load the shopping list.')
     list.value = null
@@ -392,7 +408,6 @@ watch(() => props.listId, () => load())
 
 onMounted(async () => {
   load()
-  try { branches.value = await listCachedStores() } catch { branches.value = [] }
   try { accounts.value = await listAccounts() } catch { accounts.value = [] }
 })
 </script>
@@ -454,5 +469,11 @@ onMounted(async () => {
 }
 .shopping-list__confirm {
   margin-top: 8px;
+}
+@media (max-width: 560px) {
+  .shopping-field-row {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
 }
 </style>

@@ -1,6 +1,6 @@
 <template>
   <q-page class="page shopping-page">
-    <PageHeader eyebrow="Finance · AI Shopping Intelligence" title="AI Shopping Intelligence" subtitle="Plan groceries and shopping around real prices, real stores and your budget.">
+    <PageHeader eyebrow="Finance · Shopping Intelligence" title="AI Shopping Intelligence" subtitle="Plan around real prices, real stores and your budget.">
       <template #actions>
         <button type="button" class="btn btn-ghost btn-sm" @click="router.push('/finance')">
           <ArrowLeft :size="15" /> Finance
@@ -27,10 +27,21 @@
         </button>
       </div>
 
-      <div class="row-between" style="gap: 8px; flex-wrap: wrap">
-        <div class="row-center" style="gap: 6px; flex-wrap: wrap; min-width: 0">
-          <span class="badge badge--pastel">{{ session ? (session.category_slug || 'food_groceries').replace(/_/g, ' ') : 'loading…' }}</span>
-          <span v-if="session" class="tiny">{{ session.title }} · {{ session.budget_minor !== null ? money(session.budget_minor, session.currency) : 'No budget set' }} · {{ selectedBranches.length }} store(s)</span>
+      <button type="button" class="shopping-module-btn" aria-label="Choose shopping module" @click="modulesSheetOpen = true">
+        <span class="icon-bubble icon-bubble--sm"><component :is="activeTabMeta.icon" :size="16" /></span>
+        <span class="grow" style="min-width: 0; text-align: left">
+          <span class="eyebrow" style="display: block">Module</span>
+          <strong class="shopping-module-btn__label">{{ activeTabMeta.label }}</strong>
+        </span>
+        <span v-if="activeTabMeta.count" class="shopping-nav__count">{{ activeTabMeta.count }}</span>
+        <ChevronDown :size="18" />
+      </button>
+
+      <div class="shopping-session-bar">
+        <div class="shopping-session-bar__meta">
+          <span class="badge badge--pastel">{{ session ? categoryLabel(session.category_slug || 'food_groceries') : 'Loading…' }}</span>
+          <strong v-if="session" class="shopping-session-bar__title">{{ session.title }}</strong>
+          <span v-if="session" class="tiny">{{ session.budget_minor !== null && session.budget_minor !== undefined ? money(session.budget_minor, session.currency) : 'No budget' }} · {{ selectedBranches.length }} store(s)</span>
         </div>
         <button type="button" class="btn btn-soft btn-sm" @click="newSession">
           <Plus :size="14" /> New session
@@ -59,7 +70,7 @@
             </div>
             <div class="row-center" style="gap: 7px; flex-wrap: wrap; margin-top: 11px">
               <button type="button" class="btn btn-primary btn-sm" @click="switchModule('budget')"><Sparkles :size="15" /> Plan with Dawn AI</button>
-              <button type="button" class="btn btn-soft btn-sm" @click="switchModule('grocery')"><ShoppingBasket :size="15" /> Food &amp; Groceries</button>
+              <button type="button" class="btn btn-soft btn-sm" @click="switchModule('grocery')"><ShoppingBasket :size="15" /> {{ categoryLabel('food_groceries') }}</button>
               <button type="button" class="btn btn-soft btn-sm" @click="switchModule('stores')"><MapPin :size="15" /> Nearby stores</button>
             </div>
           </ClayCard>
@@ -94,7 +105,7 @@
                 <h2 class="section-title">Active lists</h2>
                 <button type="button" class="text-link" @click="switchModule('lists')">All lists</button>
               </div>
-              <p v-if="!dashboard.activeLists.length" class="tiny" style="line-height: 1.45">No active shopping lists yet. Create one from a plan or in Shopping Lists.</p>
+              <p v-if="!dashboard.activeLists.length" class="tiny" style="line-height: 1.45">No active lists yet. Create one from a plan or in Shopping Lists.</p>
               <div v-else class="stack-sm">
                 <button v-for="list in dashboard.activeLists.slice(0, 4)" :key="list.id" type="button" class="shopping-mini-row" @click="openList(list.id)">
                   <span class="grow"><strong>{{ list.name }}</strong><br><span class="tiny">{{ list.item_count }} item(s) · {{ list.budget_minor !== null ? money(list.budget_minor, list.currency) : 'no budget' }}</span></span>
@@ -107,25 +118,25 @@
                 <h2 class="section-title">Recent shopping</h2>
                 <button type="button" class="text-link" @click="switchModule('history')">History</button>
               </div>
-              <p v-if="!dashboard.history.length" class="tiny" style="line-height: 1.45">No confirmed shopping history yet. Only confirmed purchases are recorded as actual expenses.</p>
+              <p v-if="!dashboard.history.length" class="tiny" style="line-height: 1.45">No confirmed purchases yet. Only confirmed purchases count as actual expenses.</p>
               <div v-else class="stack-sm">
                 <div v-for="entry in dashboard.history.slice(0, 3)" :key="entry.id" class="row-between" style="gap: 6px">
                   <span class="tiny">{{ entry.shopping_date }} · {{ (entry.purchased_items || []).length }} item(s)</span>
                   <span class="strong" style="font-size: 0.78rem">{{ money(entry.total_minor, entry.currency) }}</span>
                 </div>
               </div>
-              <p class="tiny" style="margin-top: 8px">Total confirmed shopping spend: <strong>{{ money(dashboard.historyStats.totalSpentMinor) }}</strong> across {{ dashboard.historyStats.actualCount }} purchase(s).</p>
+              <p class="tiny" style="margin-top: 8px">Confirmed spend: <strong>{{ money(dashboard.historyStats.totalSpentMinor) }}</strong> · {{ dashboard.historyStats.actualCount }} purchase(s).</p>
             </ClayCard>
           </div>
 
           <ClayCard padding="sm">
             <div class="row-between" style="gap: 6px; margin-bottom: 6px">
-              <h2 class="section-title">Price sources &amp; limitations</h2>
+              <h2 class="section-title">Price sources</h2>
               <button type="button" class="text-link" @click="switchModule('tracker')">Price tracker</button>
             </div>
             <div class="stack-sm">
               <div v-for="provider in dashboard.providerStatuses" :key="provider.key" class="shopping-provider-row">
-                <span class="badge" :class="provider.available ? 'badge--mint' : 'badge--pastel'">{{ provider.available ? 'Configured' : 'Unavailable' }}</span>
+                <span class="badge" :class="providerStatus(provider).cls">{{ providerStatus(provider).label }}</span>
                 <div class="grow"><strong class="tiny">{{ provider.label }}</strong><p class="tiny" style="line-height: 1.4">{{ provider.message }}</p></div>
               </div>
             </div>
@@ -140,10 +151,10 @@
             <span class="icon-bubble icon-bubble--sm" style="background: var(--lavender); color: var(--tone-ink)"><Sparkles :size="17" /></span>
             <div class="grow">
               <h2 class="section-title">AI Budget Planner</h2>
-              <p class="tiny" style="line-height: 1.45">Describe what you need. Dawn AI extracts requirements and explains the plan; all prices and totals come from deterministic calculations using stored price observations.</p>
+              <p class="tiny" style="line-height: 1.45">Describe what you need. Dawn AI prepares requirements; totals use stored price observations.</p>
             </div>
           </div>
-          <div class="field-row">
+          <div class="field-row shopping-field-row">
             <label class="field">
               <span class="field-label">Shopping category</span>
               <select v-model="categorySlug" class="field-select" @change="catalogCategory = categorySlug">
@@ -155,17 +166,17 @@
               <input v-model.trim="budgetInput" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 1500" />
             </label>
           </div>
-          <div class="field-row">
+          <div class="field-row shopping-field-row">
             <label class="field">
               <span class="field-label">Budget mode</span>
               <select v-model="budgetMode" class="field-select">
-                <option value="strict">Strict — never confirm a basket above budget</option>
-                <option value="flexible">Flexible — allow over-budget with explicit approval</option>
+                <option value="strict">Strict — block over-budget</option>
+                <option value="flexible">Flexible — allow with approval</option>
               </select>
             </label>
             <label class="field">
-              <span class="field-label">Transport estimate per store trip (₱, optional)</span>
-              <input v-model.trim="transportInput" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0 if not estimating fare/fuel" />
+              <span class="field-label">Transport estimate (₱, optional)</span>
+              <input v-model.trim="transportInput" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0 if not estimating" />
             </label>
           </div>
           <label class="field">
@@ -192,11 +203,11 @@
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
             <div>
               <h2 class="section-title">Requirements</h2>
-              <p class="tiny">Edit names, quantities, units, or mark items optional. Quantities are planning estimates; prices come from observations.</p>
+              <p class="tiny">Edit names, quantities and units. Prices come from observations.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" @click="addRequirement"><Plus :size="14" /> Add item</button>
           </div>
-          <p v-if="!requirements.length" class="tiny" style="padding: 8px 2px">No requirements yet. Use “Plan with Dawn AI” above or add items manually.</p>
+          <p v-if="!requirements.length" class="tiny" style="padding: 8px 2px">No requirements yet. Use “Plan with Dawn AI” or add items manually.</p>
           <div v-else class="stack-sm">
             <div v-for="(req, index) in requirements" :key="index" class="shopping-req-row">
               <input v-model.trim="req.name" class="field-input" type="text" maxlength="100" placeholder="Product or ingredient" aria-label="Requirement name" />
@@ -210,7 +221,7 @@
           </div>
 
           <div class="divider" style="margin: 10px 0 9px"></div>
-          <div class="field-row">
+          <div class="field-row shopping-field-row">
             <label class="field">
               <span class="field-label">Preferred store branch (optional)</span>
               <select v-model="preferredBranchId" class="field-select">
@@ -227,8 +238,7 @@
             </div>
           </div>
           <p v-if="!selectedBranches.length" class="tiny" style="margin-top: 7px; line-height: 1.45; color: var(--text-soft)">
-            No store branches selected yet. Optimization will report missing prices until you select branches in
-            <button type="button" class="text-link" @click="switchModule('stores')">Nearby Stores</button>.
+            Select branches in <button type="button" class="text-link" @click="switchModule('stores')">Nearby Stores</button> to compare prices. Missing prices stay missing.
           </p>
         </ClayCard>
 
@@ -237,10 +247,10 @@
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 7px">
             <div>
               <h2 class="section-title">Grocery &amp; meal planner</h2>
-              <p class="tiny" style="line-height: 1.4">Generate a meal plan and aggregate ingredient quantities. Nutrition is never estimated here; it appears only when reliable matched product data provides it.</p>
+              <p class="tiny" style="line-height: 1.4">Generate meals and combined ingredients. Nutrition appears only from matched product data.</p>
             </div>
           </div>
-          <div class="field-row">
+          <div class="field-row shopping-field-row shopping-field-row--3">
             <label class="field"><span class="field-label">Days</span><input v-model.number="mealParams.days" class="field-input" type="number" min="1" max="14" /></label>
             <label class="field"><span class="field-label">People</span><input v-model.number="mealParams.people" class="field-input" type="number" min="1" max="20" /></label>
             <label class="field"><span class="field-label">Meals per day</span><input v-model.number="mealParams.mealsPerDay" class="field-input" type="number" min="1" max="4" /></label>
@@ -257,7 +267,7 @@
             <button v-if="mealPlan" type="button" class="btn btn-primary btn-sm" @click="useMealRequirements">
               <Check :size="14" /> Use grocery requirements
             </button>
-            <span v-if="mealPlan" class="badge" :class="mealPlan.source === 'ai' ? 'badge--mint' : 'badge--pastel'">{{ mealPlan.source === 'ai' ? 'AI-assisted' : 'Local deterministic template' }}</span>
+            <span v-if="mealPlan" class="badge" :class="mealPlan.source === 'ai' ? 'badge--mint' : 'badge--pastel'">{{ mealPlan.source === 'ai' ? 'AI-assisted' : 'Local template' }}</span>
           </div>
           <div v-if="mealPlan" class="stack-sm" style="margin-top: 10px">
             <p v-if="mealPlan.warnings?.length" class="tiny" style="line-height: 1.45"><Info :size="13" /> {{ mealPlan.warnings[0] }}</p>
@@ -267,7 +277,7 @@
               <p v-if="meal.instructions?.length" class="tiny" style="margin-top: 2px">{{ meal.instructions.join(' ') }}</p>
               <p v-if="meal.substitutions?.length" class="tiny" style="margin-top: 2px">Substitutions: {{ meal.substitutions.map(s => `${s.for || 'ingredient'} → ${(s.options || []).join('/')}`).join('; ') }}</p>
             </div>
-            <p v-if="mealPlan.meals.length > 6" class="tiny">Showing first 6 of {{ mealPlan.meals.length }} meals. Grocery requirements cover the full plan.</p>
+            <p v-if="mealPlan.meals.length > 6" class="tiny">Showing 6 of {{ mealPlan.meals.length }} meals; requirements cover the full plan.</p>
             <p class="tiny" style="line-height: 1.45">{{ mealPlan.nutrition_note }}</p>
           </div>
         </ClayCard>
@@ -280,7 +290,7 @@
                 <span class="badge" :class="budgetBadgeClass">{{ budgetStatusLabel }}</span>
                 <span class="tiny">{{ optimization.recommended ? (STRATEGY_META[optimization.recommended.key]?.label || optimization.recommended.key) : 'No complete basket' }}</span>
               </div>
-              <span class="tiny">{{ optimization.isFullyVerified ? 'All prices verified' : optimization.recommended ? 'Contains unverified/estimated prices or missing items' : 'Missing price data' }}</span>
+              <span class="tiny">{{ optimization.isFullyVerified ? 'All prices verified' : optimization.recommended ? 'Some prices unverified or missing' : 'Missing price data' }}</span>
             </div>
             <template v-if="optimization.recommended">
               <div class="shopping-opt-totals">
@@ -291,10 +301,10 @@
               </div>
               <p class="tiny" style="margin-top: 7px; line-height: 1.5">
                 {{ optimization.recommended.storeCount }} store(s): {{ optimization.recommended.stores.map(s => s.store_label).join(', ') || '—' }}.
-                {{ optimization.recommended.isFullyVerified ? 'Fully price-verified basket.' : 'Not fully verified: some prices are unverified, historical/reference, or missing.' }}
+                {{ optimization.recommended.isFullyVerified ? 'Fully verified basket.' : 'Not fully verified: some prices are unverified or missing.' }}
               </p>
             </template>
-            <p v-else class="tiny" style="margin-top: 7px; line-height: 1.5">No complete priced basket is available yet. Add selectable observations for the selected stores (community/manual price entries are allowed and clearly labeled) or adjust requirements.</p>
+            <p v-else class="tiny" style="margin-top: 7px; line-height: 1.5">No complete priced basket yet. Add manual or community prices for selected stores, or adjust requirements.</p>
             <ul class="shopping-note-list">
               <li v-for="(note, index) in optimization.notes" :key="index">{{ note }}</li>
             </ul>
@@ -324,7 +334,7 @@
                 <p class="tiny" style="margin-top: 3px; line-height: 1.4">{{ strat.description }}</p>
                 <template v-if="strat.applicable !== false">
                   <p class="strong" style="font-size: 0.88rem; margin-top: 6px">{{ strat.complete ? money(strat.totalMinor, session?.currency) : 'Incomplete' }}</p>
-                  <p class="tiny">{{ strat.storeCount }} store(s) · {{ strat.missingPriceCount }} missing price(s) · {{ strat.isFullyVerified ? 'verified' : 'partially estimated/unverified' }}</p>
+                  <p class="tiny">{{ strat.storeCount }} store(s) · {{ strat.missingPriceCount }} missing · {{ strat.isFullyVerified ? 'verified' : 'mixed/unverified' }}</p>
                   <p v-if="strat.key === 'multi_store' && strat.worthwhile === false" class="tiny" style="color: var(--clay-strong, #8f614e); margin-top: 3px">Extra trip not worthwhile.</p>
                   <p v-if="strat.missingPriceCount" class="tiny" style="margin-top: 3px">Missing: {{ strat.missing.slice(0, 3).map(m => m.requirement_name).join(', ') }}{{ strat.missing.length > 3 ? '…' : '' }}</p>
                 </template>
@@ -361,7 +371,7 @@
               <label><input v-model="approvalChecked" type="checkbox" /> I approve spending {{ money(optimization.recommended.overageMinor, session?.currency) }} above my budget (flexible mode).</label>
             </p>
             <p v-if="optimization.budgetStatus === 'over_budget'" class="shopping-warning-box">
-              <TriangleAlert :size="15" /> Strict budget: this basket exceeds your budget by {{ money(optimization.recommended.overageMinor, session?.currency) }} and cannot be confirmed. Increase the budget, switch to flexible mode, or choose another strategy.
+              <TriangleAlert :size="15" /> Strict budget: {{ money(optimization.recommended.overageMinor, session?.currency) }} over budget. Increase budget, switch to flexible, or pick another strategy.
             </p>
             <div class="row-center" style="gap: 7px; flex-wrap: wrap; margin-top: 10px">
               <button type="button" class="btn btn-primary btn-sm" :disabled="!canUsePlan" @click="usePlanInCart">
@@ -373,12 +383,12 @@
               <button type="button" class="btn btn-ghost btn-sm" @click="switchModule('recommendations')">Recommendations</button>
             </div>
             <p class="tiny" style="margin-top: 7px; line-height: 1.45">
-              {{ !optimization.confirmable ? 'This plan is not confirmable as-is (missing prices, incomplete basket, or over strict budget). You can still save a list and update prices later.' : optimization.requiresApproval && !approvalChecked ? 'Tick the approval box to confirm the additional expense in flexible mode.' : 'Using the plan adds items to the shopping cart only. Nothing is recorded as an expense until you confirm a purchase.' }}
+              {{ !optimization.confirmable ? 'Not confirmable yet (missing prices, incomplete basket, or over strict budget). You can still save a list and update prices later.' : optimization.requiresApproval && !approvalChecked ? 'Tick the approval box to approve the extra amount in flexible mode.' : 'Adds items to the cart only. Nothing is recorded as an expense until you confirm a purchase.' }}
             </p>
           </ClayCard>
         </template>
         <p v-else-if="!interpreting" class="tiny" style="padding: 0 3px 6px; line-height: 1.45">
-          Tip: after preparing requirements, select stores in Nearby Stores, then press Optimize basket. Totals will be calculated strictly from available observations; missing prices stay missing.
+          Next: select stores in Nearby Stores, then tap Optimize basket. Missing prices stay missing.
         </p>
       </template>
 
@@ -390,10 +400,10 @@
             <div class="grow">
               <h2 class="section-title">Food &amp; Groceries workflow</h2>
               <ol class="shopping-steps">
-                <li>Enter budget and request in <button type="button" class="text-link" @click="switchModule('budget')">Budget Planner</button>.</li>
-                <li>Set your location and choose actual branches below or in Nearby Stores ({selectedBranches.length} selected).</li>
-                <li>Search products and compare actual observations; missing prices are shown as unavailable.</li>
-                <li>Optimize the basket, then save a list or open the cart. Purchases are recorded only after confirmation.</li>
+                <li>Set budget and request in <button type="button" class="text-link" @click="switchModule('budget')">Budget Planner</button>.</li>
+                <li>Choose actual branches below or in Nearby Stores ({{ selectedBranches.length }} selected).</li>
+                <li>Search products and compare stored prices. Missing prices show unavailable.</li>
+                <li>Optimize, then save a list or add to cart. Purchases record only after confirmation.</li>
               </ol>
               <div class="row-center" style="gap: 7px; flex-wrap: wrap; margin-top: 8px">
                 <button type="button" class="btn btn-primary btn-sm" :disabled="optimizing || !requirements.length" @click="optimizeFromGrocery">
@@ -411,7 +421,7 @@
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 7px">
             <div>
               <h2 class="section-title">Grocery product search &amp; comparison</h2>
-              <p class="tiny">Search your catalog and prices. Press Refresh prices to query Open Prices for PHP crowdsourced observations; retailer live feeds remain unavailable unless authorized integrations are configured.</p>
+              <p class="tiny">Search the catalog. Refresh checks Open Prices for crowdsourced PHP prices.</p>
             </div>
           </div>
           <div class="shopping-search-row">
@@ -434,7 +444,7 @@
             @manual-price="openManualPrice"
             @track="openTrack"
           />
-          <p v-else class="tiny" style="margin-top: 8px">Search to see product variants, selected store branch prices, unit prices and price sources. You can add manual store observations or submit community prices from Product Discovery.</p>
+          <p v-else class="tiny" style="margin-top: 8px">Search to see variants, branch prices, unit prices and sources. Add manual or community prices when data is missing.</p>
         </ClayCard>
       </template>
 
@@ -444,7 +454,7 @@
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
             <div>
               <h2 class="section-title">Product discovery &amp; sources</h2>
-              <p class="tiny" style="line-height: 1.45">Search any category: groceries, clothing, electronics, household, personal care, school/office and wellness essentials. Never treats incompatible variants as identical products.</p>
+              <p class="tiny" style="line-height: 1.45">Search any category. Incompatible variants are never treated as identical.</p>
             </div>
             <div class="row-center" style="gap: 6px; flex-wrap: wrap">
               <button type="button" class="btn btn-soft btn-sm" @click="openCatalogSheet"><Plus :size="14" /> Add product to catalog</button>
@@ -471,13 +481,13 @@
               <LoaderCircle v-if="priceRefreshing" :size="14" class="spin" /><RefreshCw v-else :size="14" /> Refresh prices
             </button>
           </div>
-          <p class="tiny" style="margin-top: 6px; line-height: 1.45">“Refresh prices” queries available public/crowdsourced sources (Open Prices) for PHP. Retailer adapters report unavailable clearly until an authorized partner feed is connected. Manual store prices and verified community observations are stored separately with source and timestamp.</p>
+          <p class="tiny" style="margin-top: 6px; line-height: 1.45">Refresh checks Open Prices (crowdsourced PHP). Retailer live feeds need an authorized connection.</p>
           <p v-if="priceError" class="form-error" role="alert" style="margin-top: 8px"><CircleAlert :size="15" style="flex-shrink: 0; margin-top: 1px" /><span>{{ priceError }}</span></p>
 
           <div v-if="providerResults.length" class="shopping-provider-results">
             <p class="eyebrow" style="margin-bottom: 5px">Last price refresh sources</p>
             <div v-for="result in providerResults" :key="result.key" class="shopping-provider-row">
-              <span class="badge" :class="result.available ? 'badge--mint' : (result.observations?.length ? 'badge--sky' : 'badge--pastel')">{{ result.available ? `${result.observations?.length || 0} obs` : 'Unavailable' }}</span>
+              <span class="badge" :class="refreshResultStatus(result).cls">{{ refreshResultStatus(result).label }}</span>
               <div class="grow"><strong class="tiny">{{ result.label }}</strong><p class="tiny" style="line-height: 1.4">{{ result.message }}</p></div>
             </div>
           </div>
@@ -495,7 +505,7 @@
           @track="openTrack"
         />
         <ClayCard v-else padding="md">
-          <EmptyState :icon="Search" title="Search products" text="Search the catalog or refresh available sources to see values, variants and observations. Missing prices are never filled with sample numbers." />
+          <EmptyState :icon="Search" title="Search products" text="Search the catalog or refresh sources. Missing prices are never filled with sample numbers." />
         </ClayCard>
       </template>
 
@@ -503,7 +513,7 @@
       <template v-else-if="activeModule === 'stores'">
         <ClayCard padding="sm">
           <p class="tiny" style="line-height: 1.5">
-            <strong>{{ selectedBranches.length }} store(s) selected.</strong> Selecting Puregold or another category does not automatically select every branch — choose actual branches from the list or map. Store discovery uses OpenStreetMap/Overpass; business details such as hours are shown only when present in source data with attribution.
+            <strong>{{ selectedBranches.length }} store(s) selected.</strong> Pick actual branches from the list or map — choosing a store brand never selects every branch. Branch data uses OpenStreetMap; hours show only when available.
           </p>
         </ClayCard>
         <NearbyStoresPanel v-if="session" :session-id="session.id" @selection-changed="onSelectionChanged" @location-changed="onLocationChanged" />
@@ -527,7 +537,7 @@
             <button type="button" class="btn btn-primary btn-sm" :disabled="priceLoading" @click="loadPriceData()"><Search :size="14" /> Compare</button>
             <button type="button" class="btn btn-soft btn-sm" :disabled="priceRefreshing || !catalogQuery.trim()" @click="refreshAndSearch"><LoaderCircle v-if="priceRefreshing" :size="14" class="spin" /><RefreshCw v-else :size="14" /> Refresh prices</button>
           </div>
-          <p class="tiny" style="margin-top: 6px; line-height: 1.45">Comparisons use only observations attached to the selected branches. Location-level crowdsourced observations from Open Prices are displayed separately and are never attributed to a branch. Add manual/community observations if a store has no price data.</p>
+          <p class="tiny" style="margin-top: 6px; line-height: 1.45">Compares selected-branch observations. Location-level crowdsourced prices stay separate and are never attributed to a branch.</p>
         </ClayCard>
         <div v-if="priceLoading" class="shopping-loading"><div class="boot-spinner"></div><p class="tiny">Building comparison…</p></div>
         <GroceryPriceComparison
@@ -540,7 +550,7 @@
           @manual-price="openManualPrice"
           @track="openTrack"
         />
-        <ClayCard v-else padding="md"><p class="tiny">No comparison loaded yet. Press Compare to load the catalog for the selected branches.</p></ClayCard>
+        <ClayCard v-else padding="md"><p class="tiny">No comparison loaded yet. Press Compare to load products for the selected branches.</p></ClayCard>
       </template>
 
       <!-- SHOPPING LISTS -->
@@ -580,6 +590,8 @@
         <ShoppingCart
           v-if="session"
           :session-id="session.id"
+          :currency="session.currency || 'PHP'"
+          :category-slug="session.category_slug || 'food_groceries'"
           @confirmed="onCartConfirmed"
           @changed="onCartChanged"
           @saved-list="onCartSavedList"
@@ -633,7 +645,7 @@
             <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
               <div>
                 <h2 class="section-title">Tracked products</h2>
-                <p class="tiny" style="line-height: 1.45">Alerts fire only from reliable verified observations (live, recently verified or community verified) that reach your target. Unverified, expired and reference prices never trigger alerts.</p>
+                <p class="tiny" style="line-height: 1.45">Alerts fire only from verified observations reaching your target. Unverified or expired prices never trigger alerts.</p>
               </div>
               <button type="button" class="btn btn-soft btn-sm" @click="switchModule('discovery')"><Search :size="14" /> Find products</button>
             </div>
@@ -667,7 +679,7 @@
             <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
               <div>
                 <h2 class="section-title">Community price submissions</h2>
-                <p class="tiny" style="line-height: 1.45">User-submitted observations stay pending until moderated. Only verified submissions become community-verified observations and can trigger alerts. Historical observations are preserved, never overwritten.</p>
+                <p class="tiny" style="line-height: 1.45">Submissions stay pending until verified. Verified prices can trigger alerts; history is preserved.</p>
               </div>
               <button type="button" class="btn btn-soft btn-sm" @click="openCommunitySheet()"><Camera :size="14" /> Submit price</button>
             </div>
@@ -694,14 +706,14 @@
           </ClayCard>
 
           <ClayCard padding="sm">
-            <h2 class="section-title" style="margin-bottom: 6px">Price providers &amp; integration status</h2>
+            <h2 class="section-title" style="margin-bottom: 6px">Price sources</h2>
             <div class="stack-sm">
               <div v-for="provider in providerStatuses" :key="provider.key" class="shopping-provider-row">
-                <span class="badge" :class="provider.available ? 'badge--mint' : 'badge--pastel'">{{ provider.available ? 'Available' : 'Unavailable' }}</span>
+                <span class="badge" :class="providerStatus(provider).cls">{{ providerStatus(provider).label }}</span>
                 <div class="grow"><strong class="tiny">{{ provider.label }}</strong><p class="tiny" style="line-height: 1.4">{{ provider.message }}</p></div>
               </div>
             </div>
-            <p class="tiny" style="margin-top: 8px; line-height: 1.45">Retailer pricing status: Puregold, Robinsons Supermarket and SM Supermarket adapters are implemented but no authorized live branch price feed is configured. Store discovery alone is never presented as price availability. Open Prices provides crowdsourced PHP observations (not branch-specific). Government references are not branch selling prices.</p>
+            <p class="tiny" style="margin-top: 8px; line-height: 1.45">Retailer live feeds need an authorized connection. Discovery alone is not price availability; government references are never branch selling prices.</p>
           </ClayCard>
         </template>
       </template>
@@ -715,7 +727,7 @@
               <h2 class="section-title">Price notifications</h2>
               <button type="button" class="btn btn-ghost btn-sm" @click="loadTracker"><RefreshCw :size="14" /> Refresh</button>
             </div>
-            <p v-if="!trackerData.notifications.length" class="tiny">No price notifications yet. Track a product with a target price; a notification appears when a reliable verified observation reaches it.</p>
+            <p v-if="!trackerData.notifications.length" class="tiny">No notifications yet. Track a product with a target price to get alerted.</p>
             <div v-else class="stack-sm">
               <div v-for="note in trackerData.notifications" :key="note.id" class="shopping-track-card" :class="{ 'shopping-track-card--unread': note.status !== 'read' }">
                 <div class="row-between" style="gap: 8px; flex-wrap: wrap">
@@ -734,11 +746,11 @@
             <p v-if="!trackerData.alerts.length" class="tiny">No price alerts configured.</p>
             <div v-else class="stack-sm">
               <div v-for="alert in trackerData.alerts" :key="alert.id" class="row-between" style="gap: 8px">
-                <span class="tiny">{{ alert.product_name }} · target {{ money(alert.threshold_price_minor, 'PHP') }}<template v-if="alert.branch_name"> · {{ alert.branch_name }}</template></span>
+                <span class="tiny">{{ alert.product_name }} · target {{ money(alert.threshold_price_minor, alert.currency || 'PHP') }}<template v-if="alert.branch_name"> · {{ alert.branch_name }}</template></span>
                 <span class="badge" :class="alert.status === 'triggered' ? 'badge--mint' : alert.status === 'active' ? 'badge--butter' : 'badge--pastel'">{{ alert.status }}</span>
               </div>
             </div>
-            <p class="tiny" style="margin-top: 8px; line-height: 1.45">Alerts are guarded against expired, unverified, reference-only or branch-unknown observations when a branch preference is set. Local notifications depend on device permission; the in-app alert log is always kept.</p>
+            <p class="tiny" style="margin-top: 8px; line-height: 1.45">Alerts ignore unverified, expired or reference-only prices. In-app alerts are always kept; push notifications need device permission.</p>
           </ClayCard>
         </template>
       </template>
@@ -749,13 +761,13 @@
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 7px">
             <div>
               <h2 class="section-title">Shopping recommendations</h2>
-              <p class="tiny" style="line-height: 1.45">Recommendations explain the deterministic optimizer result; they never alter prices or totals and never execute purchases.</p>
+              <p class="tiny" style="line-height: 1.45">Explanations only — prices, totals and purchases are never changed.</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" @click="loadRecommendations"><RefreshCw :size="14" /> Refresh</button>
           </div>
-          <p v-if="!lastAdvice && !recommendations.length" class="tiny">No recommendations yet. Optimize a basket in Budget Planner to get explanations and practical suggestions.</p>
+          <p v-if="!lastAdvice && !recommendations.length" class="tiny">No recommendations yet. Optimize a basket in Budget Planner to see suggestions.</p>
           <div v-if="lastAdvice" class="shopping-advice" style="margin-top: 6px">
-            <span class="badge" :class="lastAdvice.source === 'ai' ? 'badge--mint' : 'badge--pastel'">{{ lastAdvice.source === 'ai' ? 'AI explanation' : 'Local deterministic explanation' }}</span>
+            <span class="badge" :class="lastAdvice.source === 'ai' ? 'badge--mint' : 'badge--pastel'">{{ lastAdvice.source === 'ai' ? 'AI explanation' : 'Local explanation' }}</span>
             <p style="font-size: 0.82rem; line-height: 1.5; margin-top: 5px">{{ lastAdvice.summary }}</p>
             <ul class="shopping-note-list">
               <li v-for="(warning, i) in lastAdvice.warnings || []" :key="i">{{ warning }}</li>
@@ -772,8 +784,26 @@
       </template>
     </div>
 
+    <!-- Mobile module picker -->
+    <ClaySheet v-model="modulesSheetOpen" title="Shopping modules" subtitle="Choose where to work.">
+      <div class="shopping-module-grid">
+        <button
+          v-for="tab in moduleTabsComputed"
+          :key="tab.key"
+          type="button"
+          class="shopping-module-tile"
+          :class="{ 'shopping-module-tile--active': activeModule === tab.key }"
+          @click="chooseModule(tab.key)"
+        >
+          <component :is="tab.icon" :size="17" />
+          <span class="shopping-module-tile__label">{{ tab.label }}</span>
+          <span v-if="tab.count" class="shopping-nav__count">{{ tab.count }}</span>
+        </button>
+      </div>
+    </ClaySheet>
+
     <!-- Manual price sheet -->
-    <ClaySheet v-model="manualSheet.open" title="Add observed store price" subtitle="Saved as an unverified branch-specific observation.">
+    <ClaySheet v-model="manualSheet.open" title="Add observed store price" subtitle="Saved as an unverified branch-specific price.">
       <div class="stack-sm" v-if="manualSheet.variant">
         <p class="tiny"><strong>{{ manualSheet.variant.product_name || manualSheet.variant.name }}</strong> · {{ manualSheet.variant.variant_label || `${manualSheet.variant.package_quantity} ${manualSheet.variant.unit}` }}</p>
         <label class="field" style="margin: 0">
@@ -782,9 +812,9 @@
             <option value="">Choose a branch</option>
             <option v-for="branch in manualBranchOptions" :key="branch.id" :value="String(branch.id)">{{ branch.name }}{{ branch.branch_name ? ` · ${branch.branch_name}` : '' }} ({{ branch.category_key.replace(/_/g, ' ') }})</option>
           </select>
-          <span class="field-hint">Only select a branch if you actually observed this price there. It is branch-specific and unverified.</span>
+          <span class="field-hint">Choose a branch only if you observed this price there.</span>
         </label>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Price paid/seen (₱ per package)</span><input v-model.trim="manualSheet.price" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 250.00" /></label>
           <label class="field"><span class="field-label">Observation date</span><input v-model="manualSheet.date" class="field-input" type="date" /></label>
         </div>
@@ -812,6 +842,7 @@
       <div class="stack-sm" v-if="trackSheet.variant">
         <p class="tiny"><strong>{{ trackSheet.variant.product_name || trackSheet.variant.name }}</strong> · {{ trackSheet.variant.variant_label || `${trackSheet.variant.package_quantity} ${trackSheet.variant.unit}` }}</p>
         <label class="field" style="margin: 0"><span class="field-label">Target price (₱ per package, optional)</span><input v-model.trim="trackSheet.target" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="e.g. 400" /></label>
+
         <label class="field" style="margin: 0">
           <span class="field-label">Preferred store branch (optional)</span>
           <select v-model="trackSheet.branchId" class="field-select">
@@ -819,7 +850,7 @@
             <option v-for="branch in branchOptionsForForms" :key="branch.id" :value="String(branch.id)">{{ branch.name }}{{ branch.branch_name ? ` · ${branch.branch_name}` : '' }}</option>
           </select>
         </label>
-        <p class="tiny" style="line-height: 1.45">Only verified, selectable observations can trigger a price alert. Unverified and expired prices are never used for alerts.</p>
+        <p class="tiny" style="line-height: 1.45">Only verified observations can trigger an alert. Unverified or expired prices never trigger alerts.</p>
         <p v-if="trackError" class="form-error" role="alert" style="margin: 0"><CircleAlert :size="15" style="flex-shrink: 0; margin-top: 1px" /><span>{{ trackError }}</span></p>
       </div>
       <template #footer>
@@ -848,7 +879,7 @@
             <StorePriceStatus :status="obs.effective_status" />
           </div>
         </div>
-        <p class="tiny" style="line-height: 1.45">Historical prices keep their original observation dates and are never overwritten by newer observations. Expired/unverified entries are labeled and not used to claim a current branch price.</p>
+        <p class="tiny" style="line-height: 1.45">History keeps original dates and is never overwritten. Expired or unverified prices are labeled and never shown as current branch prices.</p>
       </div>
     </ClaySheet>
 
@@ -864,7 +895,7 @@
           </select>
         </label>
         <label v-if="!quickListSheet.listId" class="field" style="margin: 0"><span class="field-label">New list name</span><input v-model.trim="quickListSheet.newName" class="field-input" type="text" maxlength="120" /></label>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Quantity</span><input v-model.trim="quickListSheet.quantity" class="field-input" type="number" inputmode="decimal" min="0.01" step="any" /></label>
           <label class="field"><span class="field-label">Unit</span><select v-model="quickListSheet.unit" class="field-select"><option v-for="unit in UNIT_OPTIONS" :key="unit" :value="unit">{{ unit }}</option></select></label>
         </div>
@@ -886,26 +917,33 @@
     <!-- Community price submission sheet -->
     <ClaySheet v-model="communitySheet.open" title="Submit community price" subtitle="Stored as pending until moderated and verified.">
       <div class="stack-sm">
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Product name</span><input v-model.trim="communitySheet.product_name" class="field-input" type="text" maxlength="140" /></label>
           <label class="field"><span class="field-label">Brand (optional)</span><input v-model.trim="communitySheet.brand" class="field-input" type="text" maxlength="80" /></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Variant / size (optional)</span><input v-model.trim="communitySheet.variant_label" class="field-input" type="text" maxlength="80" placeholder="e.g. 5 kg" /></label>
           <label class="field"><span class="field-label">Category</span><select v-model="communitySheet.category_slug" class="field-select"><option v-for="cat in categories.top" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option></select></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Package quantity</span><input v-model.trim="communitySheet.package_quantity" class="field-input" type="number" inputmode="decimal" min="0.01" step="any" /></label>
           <label class="field"><span class="field-label">Unit</span><select v-model="communitySheet.unit" class="field-select"><option v-for="unit in UNIT_OPTIONS" :key="unit" :value="unit">{{ unit }}</option></select></label>
           <label class="field"><span class="field-label">Price observed (₱)</span><input v-model.trim="communitySheet.price" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" /></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Store branch (optional)</span><select v-model="communitySheet.branch_id" class="field-select"><option value="">Unknown / not branch-specific</option><option v-for="branch in branchOptionsForForms" :key="branch.id" :value="String(branch.id)">{{ branch.name }}{{ branch.branch_name ? ` · ${branch.branch_name}` : '' }}</option></select></label>
           <label class="field"><span class="field-label">Observation date</span><input v-model="communitySheet.observation_date" class="field-input" type="date" /></label>
         </div>
-        <label class="field" style="margin: 0"><span class="field-label">Receipt or price-tag photo (optional)</span><input type="file" accept="image/*" class="field-input" @change="onReceiptFile" /><span class="field-hint">Stored locally on this device with the submission; never uploaded to Dawn AI.</span></label>
+        <div class="field" style="margin: 0">
+          <span class="field-label">Receipt or price-tag photo (optional)</span>
+          <label class="shopping-upload">
+            <input type="file" accept="image/*" class="shopping-upload__input" @change="onReceiptFile" />
+            <span class="btn btn-soft btn-sm"><Camera :size="14" /> {{ communitySheet.file ? communitySheet.file.name : 'Choose photo' }}</span>
+          </label>
+          <span class="field-hint">Stored on this device only; never uploaded to Dawn AI.</span>
+        </div>
         <label class="field" style="margin: 0"><span class="field-label">Notes (optional)</span><input v-model.trim="communitySheet.notes" class="field-input" type="text" maxlength="240" /></label>
-        <p class="tiny" style="line-height: 1.45">Community submissions are not automatically verified. Only after a moderator verifies a submission does it create a community-verified observation that may trigger price alerts.</p>
+        <p class="tiny" style="line-height: 1.45">Submissions stay pending until verified. Verified prices can trigger alerts; history is preserved.</p>
         <p v-if="communitySheet.error" class="form-error" role="alert" style="margin: 0"><CircleAlert :size="15" style="flex-shrink: 0; margin-top: 1px" /><span>{{ communitySheet.error }}</span></p>
       </div>
       <template #footer>
@@ -917,19 +955,19 @@
     <!-- Add catalog product sheet -->
     <ClaySheet v-model="catalogSheet.open" title="Add product to catalog" subtitle="Create a canonical product variant for comparisons.">
       <div class="stack-sm">
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Product name</span><input v-model.trim="catalogSheet.product_name" class="field-input" type="text" maxlength="160" /></label>
           <label class="field"><span class="field-label">Brand (optional)</span><input v-model.trim="catalogSheet.brand" class="field-input" type="text" maxlength="100" /></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Category</span><select v-model="catalogSheet.category_slug" class="field-select"><option v-for="cat in categories.all" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option></select></label>
           <label class="field"><span class="field-label">Variant / size label</span><input v-model.trim="catalogSheet.variant_label" class="field-input" type="text" maxlength="80" placeholder="e.g. 5 kg" /></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Package quantity</span><input v-model.trim="catalogSheet.package_quantity" class="field-input" type="number" inputmode="decimal" min="0.001" step="any" /></label>
           <label class="field"><span class="field-label">Unit</span><select v-model="catalogSheet.unit" class="field-select"><option v-for="unit in UNIT_OPTIONS" :key="unit" :value="unit">{{ unit }}</option></select></label>
         </div>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Barcode (optional)</span><input v-model.trim="catalogSheet.barcode" class="field-input" type="text" inputmode="numeric" maxlength="20" /></label>
           <label class="field"><span class="field-label">SKU (optional)</span><input v-model.trim="catalogSheet.sku" class="field-input" type="text" maxlength="60" /></label>
         </div>
@@ -943,10 +981,10 @@
     </ClaySheet>
 
     <!-- New list sheet -->
-    <ClaySheet v-model="listSheetOpen" title="New shopping list" subtitle="Plan now; expenses are recorded only after confirmation.">
+    <ClaySheet v-model="listSheetOpen" title="New shopping list" subtitle="Planning only — expenses record only after confirmation.">
       <div class="stack-sm">
         <label class="field" style="margin: 0"><span class="field-label">List name</span><input v-model.trim="listForm.name" class="field-input" type="text" maxlength="140" placeholder="e.g. Weekly groceries" /></label>
-        <div class="field-row">
+        <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Category</span><select v-model="listForm.categorySlug" class="field-select"><option v-for="cat in categories.top" :key="cat.slug" :value="cat.slug">{{ cat.name }}</option></select></label>
           <label class="field"><span class="field-label">Budget (₱, optional)</span><input v-model.trim="listForm.budget" class="field-input" type="number" inputmode="decimal" min="0" step="0.01" /></label>
         </div>
@@ -979,7 +1017,7 @@ import { useRouter } from 'vue-router'
 import {
   ArrowLeft, Sparkles, ShoppingBasket, LayoutDashboard, Search, MapPin, Scale, ListChecks, ShoppingCart as ShoppingCartIcon, History,
   BellRing, Bell, Lightbulb, Plus, RefreshCw, LoaderCircle, CircleAlert, Info, Check, Trash2, ChevronRight, Barcode,
-  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus
+  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus, ChevronDown
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -1041,6 +1079,7 @@ const moduleTabs = [
 ]
 
 const activeModule = ref('dashboard')
+const modulesSheetOpen = ref(false)
 const globalError = ref('')
 const categories = reactive({ top: [], children: [], all: [] })
 const session = ref(null)
@@ -1110,6 +1149,33 @@ const historyData = ref({ entries: [], stats: null })
 const historyLoading = ref(false)
 
 const moduleTabsComputed = computed(() => moduleTabs.map(tab => ({ ...tab, count: tab.countKey ? dashboard.value?.counts?.[tab.countKey] || 0 : 0 })))
+const activeTabMeta = computed(() => moduleTabsComputed.value.find(tab => tab.key === activeModule.value) || moduleTabsComputed.value[0])
+
+function chooseModule(key) {
+  modulesSheetOpen.value = false
+  switchModule(key)
+}
+
+function categoryLabel(slug) {
+  const match = [...categories.all, ...categories.top].find(cat => cat.slug === slug)
+  if (match?.name) return match.name
+  const text = String(slug || 'food_groceries').replace(/_/g, ' ').trim()
+  return text.replace(/\b\w/g, char => char.toUpperCase())
+}
+
+function providerStatus(provider) {
+  if (provider?.key === 'government_reference') return { label: 'Reference only', cls: 'badge--butter' }
+  if (provider?.key === 'community') return { label: 'On-device', cls: 'badge--sky' }
+  if (provider?.available || provider?.configured) return { label: 'Configured', cls: 'badge--mint' }
+  return { label: 'Not configured', cls: 'badge--pastel' }
+}
+
+function refreshResultStatus(result) {
+  if (result?.available && result.observations?.length) return { label: `${result.observations.length} obs`, cls: 'badge--mint' }
+  if (result?.available) return { label: 'No matches', cls: 'badge--sky' }
+  if (result?.key === 'government_reference') return { label: 'Reference only', cls: 'badge--butter' }
+  return { label: 'Unavailable', cls: 'badge--pastel' }
+}
 
 function money(minor, currency = 'PHP') {
   return formatMoney(Number(minor) || 0, currency || 'PHP')
@@ -2075,6 +2141,94 @@ onMounted(async () => {
   flex-shrink: 0;
   white-space: nowrap;
 }
+.shopping-module-btn {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--clay-shadow-sm);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.shopping-module-btn__label {
+  display: block;
+  font-size: 0.86rem;
+  line-height: 1.25;
+}
+.shopping-module-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.shopping-module-tile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 50px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.shopping-module-tile--active {
+  background: var(--clay);
+  color: var(--on-clay, #fffdf9);
+}
+.shopping-module-tile__label {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.shopping-session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 15px;
+  background: var(--surface-muted);
+}
+.shopping-session-bar__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.shopping-session-bar__title {
+  font-size: 0.8rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.shopping-upload {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+.shopping-upload__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.shopping-field-row--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .shopping-nav__count {
   min-width: 17px;
   padding: 0 5px;
@@ -2084,9 +2238,6 @@ onMounted(async () => {
   font-size: 0.6rem;
   font-weight: 800;
   line-height: 1.5;
-}
-.shopping-page :deep(.page-header) {
-  margin-bottom: 2px;
 }
 .shopping-loading {
   display: grid;
@@ -2214,7 +2365,6 @@ onMounted(async () => {
 }
 .shopping-opt-totals {
   display: flex;
-  display: flex;
   flex-wrap: wrap;
   gap: 14px 20px;
   margin-top: 9px;
@@ -2269,7 +2419,6 @@ onMounted(async () => {
   align-items: flex-start;
   padding: 8px 0;
   border-bottom: 1px solid var(--surface-muted);
-  border-bottom: 1px solid var(--surface-muted);
 }
 .shopping-opt-item:last-child {
   border-bottom: 0;
@@ -2322,7 +2471,6 @@ onMounted(async () => {
 }
 .shopping-search-row {
   display: flex;
-  display: flex;
   gap: 7px;
   align-items: center;
   flex-wrap: wrap;
@@ -2348,19 +2496,58 @@ onMounted(async () => {
   gap: 6px;
   cursor: pointer;
 }
+@media (max-width: 760px) {
+  .shopping-nav {
+    display: none;
+  }
+  .shopping-module-btn {
+    display: flex;
+  }
+}
+@media (max-width: 560px) {
+  .shopping-field-row,
+  .shopping-field-row--3 {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .shopping-session-bar {
+    align-items: flex-start;
+  }
+  .shopping-session-bar > .btn {
+    width: 100%;
+  }
+  .shopping-search-row > .field-input,
+  .shopping-search-row > .field-select {
+    flex: 1 1 100%;
+    max-width: none !important;
+  }
+}
 @media (max-width: 640px) {
   .shopping-two-col {
     grid-template-columns: 1fr;
   }
   .shopping-req-row {
-    grid-template-columns: minmax(90px, 1fr) 68px 64px 32px;
+    grid-template-columns: minmax(0, 1fr) 86px auto 32px;
+  }
+  .shopping-req-row > :first-child {
+    grid-column: 1 / -1;
+  }
+  .shopping-req-qty {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .shopping-req-unit {
+    grid-column: 2;
+    grid-row: 2;
   }
   .shopping-req-essential {
-    grid-column: 1 / 2;
+    grid-column: 3;
+    grid-row: 2;
   }
   .shopping-req-row .icon-btn {
-    grid-column: 4 / 5;
-    grid-row: 1;
+    grid-column: 4;
+    grid-row: 2;
+    justify-self: end;
   }
 }
 </style>

@@ -19,10 +19,10 @@
     </div>
 
     <p v-if="status === 'pending_confirmation'" class="ai-action-warning">
-      <ShieldAlert :size="15" /> Nothing is saved yet. Review the details and confirm only if they are correct.
+      <ShieldAlert :size="15" /> Nothing saved yet. Review and confirm to save.
     </p>
     <p v-else-if="status === 'executed'" class="ai-action-success" role="status">
-      <CheckCircle2 :size="16" /> {{ resultSummary || 'Done. The change was saved in its module.' }}
+      <CheckCircle2 :size="16" /> {{ resultSummary || 'Done. Saved in its module.' }}
     </p>
     <p v-else-if="status === 'failed'" class="form-error" role="alert">
       <CircleAlert :size="16" style="flex-shrink: 0; margin-top: 1px" />

@@ -405,7 +405,7 @@ function finalizeForecast(data) {
     ...data,
     isEstimate: data.isProjection,
     disclaimer: data.isProjection
-      ? 'Projection only — future spending is not guaranteed.'
+      ? 'Estimate only — future spending is not guaranteed.'
       : 'Recorded spending for a completed month.'
   }
 }

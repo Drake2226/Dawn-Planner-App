@@ -49,13 +49,13 @@ function unavailableProvider(key, label, message) {
   }
 }
 
-const NO_RETAILER_SOURCE = 'No authorized live pricing feed is configured for this retailer. Branch locations remain discoverable; live branch prices are unavailable until an authorized partner/catalog feed is connected. Verified community or historical observations may be shown separately.'
+const NO_RETAILER_SOURCE = 'No authorized live price feed. Stores stay discoverable; verified community or manual prices may show separately.'
 
 export const PuregoldPriceProvider = unavailableProvider('puregold', 'Puregold', NO_RETAILER_SOURCE)
 export const RobinsonsPriceProvider = unavailableProvider('robinsons_supermarket', 'Robinsons Supermarket', NO_RETAILER_SOURCE)
 export const SMPriceProvider = unavailableProvider('sm_supermarket', 'SM Supermarket', NO_RETAILER_SOURCE)
 export const IndependentGroceryPriceProvider = {
-  ...unavailableProvider('independent_grocery', 'Independent grocery / partner feed', 'No authorized independent grocery price feed is configured. Neighborhood stores can use verified community or manual observations.'),
+  ...unavailableProvider('independent_grocery', 'Independent grocery / partner feed', 'No authorized price feed. Stores can use verified community or manual prices.'),
   type: 'partner'
 }
 
@@ -170,7 +170,7 @@ export const OpenPricesProvider = {
         const normalized = normalizeOpenPricesObservation(item, { currency, location })
         if (normalized) observations.push(normalized)
       }
-      return { key: 'open_prices', label: 'Open Prices (Open Food Facts)', available: true, observations, fetched: items.length, message: observations.length ? `${observations.length} crowdsourced observation(s) returned.` : 'Open Prices returned no matching PHP observations. Try a different product term or add a community/manual price.' }
+      return { key: 'open_prices', label: 'Open Prices (Open Food Facts)', available: true, observations, fetched: items.length, message: observations.length ? `${observations.length} crowdsourced observation(s) returned.` : 'No matching PHP observations. Try another term or add a manual price.' }
     } catch (error) {
       return { key: 'open_prices', label: 'Open Prices (Open Food Facts)', available: false, observations: [], message: String(error?.message || 'Open Prices could not be reached.') }
     }
@@ -187,7 +187,7 @@ export const CommunityPriceProvider = {
     // Community and manual observations are stored locally and read by the
     // aggregation service from price_observations; this adapter simply marks
     // the local source as available.
-    return { key: 'community', label: 'Community / manual observations', available: true, observations: [], message: 'Stored observations are included from this device.' }
+    return { key: 'community', label: 'Community / manual observations', available: true, observations: [], message: 'Manual and verified community prices on this device.' }
   }
 }
 
@@ -203,7 +203,7 @@ export const GovernmentReferencePriceProvider = {
       label: 'Government reference prices (PSA / DA / DTI)',
       available: false,
       observations: [],
-      message: 'Government benchmark feeds are reference data only and are never converted into branch-specific supermarket prices. Existing benchmark import tools remain separate from store comparison.'
+      message: 'Reference data only — never converted into branch selling prices.'
     }
   }
 }

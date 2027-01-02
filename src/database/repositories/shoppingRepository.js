@@ -186,7 +186,8 @@ export async function listGroceryBranches({ categoryKey = '', search = '', limit
     `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key
      FROM grocery_store_branches b LEFT JOIN grocery_stores s ON s.id = b.store_id
      WHERE ${clauses.join(' AND ')}
-     ORDER BY b.category_key, b.name COLLATE NOCASE LIMIT ?`,
+     ORDER BY CASE b.category_key WHEN 'puregold' THEN 1 WHEN 'robinsons_supermarket' THEN 2 WHEN 'sm_supermarket' THEN 3 ELSE 4 END,
+              b.name COLLATE NOCASE LIMIT ?`,
     [...values, Math.max(1, Number(limit) || 300)]
   )
   return rows.map(hydrateBranch)
@@ -642,7 +643,9 @@ export async function listSelectedStores(sessionId) {
     `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key
      FROM user_selected_stores u JOIN grocery_store_branches b ON b.id = u.branch_id
      LEFT JOIN grocery_stores s ON s.id = b.store_id
-     WHERE u.session_id = ? ORDER BY b.category_key, b.name COLLATE NOCASE`,
+     WHERE u.session_id = ?
+     ORDER BY CASE b.category_key WHEN 'puregold' THEN 1 WHEN 'robinsons_supermarket' THEN 2 WHEN 'sm_supermarket' THEN 3 ELSE 4 END,
+              b.name COLLATE NOCASE`,
     [sessionId]
   )
   return rows.map(hydrateBranch)

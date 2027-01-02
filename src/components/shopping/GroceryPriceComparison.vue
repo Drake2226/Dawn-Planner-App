@@ -34,12 +34,12 @@
 
     <div v-if="!branches.length" class="price-compare__notice">
       <Info :size="15" />
-      <span>No store branches selected yet. Choose branches in Nearby Stores to compare branch-specific prices. Community/crowdsourced observations (not branch-specific) are still shown separately.</span>
+      <span>No branches selected. Pick branches in Nearby Stores for branch prices; community prices show separately.</span>
     </div>
 
     <div v-if="!sortedRows.length" class="price-compare__empty">
       <p class="strong" style="font-size: 0.86rem">No matching priced products</p>
-      <p class="tiny" style="margin-top: 4px; line-height: 1.5">Search for a product, refresh available price sources, or add an unverified manual price / submit a community observation. Missing prices are never replaced with invented numbers.</p>
+      <p class="tiny" style="margin-top: 4px; line-height: 1.5">Search, refresh sources, or add a manual/community price. Missing prices are never invented.</p>
     </div>
 
     <div v-else class="price-compare__table-wrap">
@@ -70,6 +70,7 @@
                 <span class="tiny">
                   {{ money(primaryUnbranched(row).price_minor) }} · {{ primaryUnbranched(row).effective_status_label }} · {{ String(primaryUnbranched(row).observation_timestamp || '').slice(0, 10) }} · not branch-specific
                 </span>
+                <span v-if="unbranchedMore(row) > 0" class="tiny">+{{ unbranchedMore(row) }} more</span>
               </div>
               <div class="price-compare__product-actions">
                 <button type="button" class="price-compare__link" @click="$emit('history', { variant: row.variant, branchId: null })">
@@ -105,7 +106,7 @@
                 <p class="tiny price-compare__source">{{ row.branch_prices[String(branch.id)].source_label }}</p>
                 <p class="tiny">{{ String(row.branch_prices[String(branch.id)].observation_timestamp || '').slice(0, 10) }}</p>
                 <StorePriceStatus :status="row.branch_prices[String(branch.id)].effective_status" />
-                <p v-if="isCheapest(row, branch)" class="price-compare__best"><CheckCircle :size="12" /> Cheapest validated option</p>
+                <p v-if="isCheapest(row, branch)" class="price-compare__best"><CheckCircle :size="12" /> {{ cheapestLabel(row, branch) }}</p>
               </template>
               <template v-else>
                 <p class="tiny price-compare__missing-text">Price unavailable</p>
@@ -119,7 +120,7 @@
       </table>
     </div>
     <p v-if="sortedRows.length" class="tiny" style="line-height: 1.45">
-      Unit prices normalize mass to per kg, volume to per L and count to per piece. Different package sizes are compared only through unit prices; they are not treated as identical package prices. Highlighted cheapest options use selectable, comparable observations for the same catalog variant.
+      Unit prices normalize per kg, L or piece. Highlighted cells show the cheapest verified option when available; otherwise the lowest available price.
     </p>
   </div>
 </template>
@@ -175,8 +176,17 @@ function primaryUnbranched(row) {
   return (row.unbranched_observations || [])[0] || null
 }
 
+function unbranchedMore(row) {
+  return Math.max(0, (row.unbranched_observations || []).length - 1)
+}
+
 function isCheapest(row, branch) {
   return row.cheapest_branch_id !== null && row.cheapest_branch_id !== undefined && String(row.cheapest_branch_id) === String(branch.id)
+}
+
+function cheapestLabel(row, branch) {
+  const observation = row.branch_prices[String(branch.id)]
+  return observation?.is_verified ? 'Cheapest verified option' : 'Lowest available price'
 }
 
 function sortPrice(row) {
@@ -258,6 +268,18 @@ const sortedRows = computed(() => {
 .price-compare__product-col {
   min-width: 190px;
   width: 34%;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface-muted);
+  box-shadow: 2px 0 0 var(--surface-muted);
+}
+.price-compare__product-cell {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: 2px 0 0 var(--surface-muted);
 }
 .price-compare__store-col {
   min-width: 132px;

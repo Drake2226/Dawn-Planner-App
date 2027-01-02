@@ -30,11 +30,11 @@
     <div class="store-selector__actions">
       <div class="row-center" style="gap: 6px; flex-wrap: wrap">
         <span class="badge" :class="selectedIds.length ? 'badge--mint' : 'badge--pastel'">{{ selectedIds.length }} {{ selectedIds.length === 1 ? 'store' : 'stores' }} selected</span>
-        <span class="tiny">{{ visibleStores.length }} visible</span>
+        <span class="tiny">{{ Math.min(listLimit, visibleStores.length) }} of {{ visibleStores.length }} shown</span>
       </div>
       <div class="row-center" style="gap: 6px; flex-wrap: wrap">
-        <button type="button" class="btn btn-soft btn-sm" :disabled="!visibleStores.length" @click="selectAllVisible">
-          <CheckSquare :size="14" /> {{ allVisibleSelected ? 'Deselect visible' : 'Select all visible' }}
+        <button type="button" class="btn btn-soft btn-sm" :disabled="!listedStores.length" @click="selectAllListed">
+          <CheckSquare :size="14" /> {{ allListedSelected ? 'Deselect listed' : `Select listed (${listedStores.length})` }}
         </button>
         <button type="button" class="btn btn-ghost btn-sm" @click="$emit('refresh')">
           <RefreshCw :size="14" :class="{ spin: loading }" /> Refresh
@@ -60,12 +60,12 @@
 
     <div v-if="loading" class="store-selector__loading">
       <div class="boot-spinner"></div>
-      <p class="tiny">Discovering nearby grocery establishments…</p>
+      <p class="tiny">Discovering nearby stores…</p>
     </div>
     <div v-else-if="!stores.length" class="store-selector__empty">
       <p class="strong" style="font-size: 0.86rem">No grocery stores discovered yet</p>
       <p class="tiny" style="margin-top: 4px; line-height: 1.5">
-        Choose a location and press Refresh to discover nearby Puregold, Robinsons Supermarket, SM Supermarket and other eligible grocery establishments from OpenStreetMap. Cached results may also appear when offline.
+        Set a location and press Refresh to find nearby Puregold, Robinsons, SM and other grocery stores from OpenStreetMap. Cached results may appear offline.
       </p>
     </div>
     <div v-else-if="!visibleStores.length" class="store-selector__empty">
@@ -90,7 +90,7 @@
               <span class="store-card__icon" :style="{ background: group.color }">{{ markerLabel(store) }}</span>
               <div class="grow" style="min-width: 0">
                 <p class="store-card__name">{{ store.name }}</p>
-                <p class="tiny store-card__branch">{{ store.branch_name || store.address || 'Branch name not available in source data' }}</p>
+                <p class="tiny store-card__branch">{{ store.branch_name || store.address || 'Branch name unavailable' }}</p>
               </div>
               <label class="store-card__check" :aria-label="`Select ${store.name}`">
                 <input type="checkbox" :checked="isSelected(store.id)" @change="toggleStore(store)" />
@@ -101,11 +101,11 @@
               <p v-if="store.address" class="tiny"><MapPin :size="12" /> {{ store.address }}</p>
               <p class="tiny">
                 <Navigation :size="12" />
-                {{ store.distance_km !== null && store.distance_km !== undefined ? `${Number(store.distance_km).toFixed(1)} km straight-line` : 'Distance unavailable — set a location to calculate' }}
+                {{ store.distance_km !== null && store.distance_km !== undefined ? `${Number(store.distance_km).toFixed(1)} km straight-line` : 'Distance unavailable' }}
               </p>
-              <p class="tiny"><Clock3 :size="12" /> {{ store.opening_hours ? `${store.opening_hours} (${store.opening_hours_source || 'source noted'})` : 'Operating hours not available in source data' }}</p>
+              <p class="tiny"><Clock3 :size="12" /> {{ store.opening_hours ? `${store.opening_hours} (${store.opening_hours_source || 'source'})` : 'Hours not in source data' }}</p>
               <p class="tiny"><CircleDollarSign :size="12" /> {{ priceStatusText(store) }}</p>
-              <p v-if="store.last_price_sync_at" class="tiny"><RefreshCw :size="12" /> Last price sync {{ String(store.last_price_sync_at).slice(0, 10) }}</p>
+              <p v-if="store.last_price_sync_at" class="tiny"><RefreshCw :size="12" /> Synced {{ String(store.last_price_sync_at).slice(0, 10) }}</p>
             </div>
             <div class="store-card__actions">
               <button type="button" class="btn btn-ghost btn-sm" @click="focusBranchId = store.id">
@@ -121,9 +121,9 @@
       </section>
       <div v-if="visibleStores.length > listLimit" class="store-selector__more">
         <button type="button" class="btn btn-soft btn-sm" @click="listLimit += 30">
-          Show more stores ({{ visibleStores.length - listLimit }} remaining)
+          Show 30 more ({{ visibleStores.length - listLimit }} left)
         </button>
-        <span class="tiny">Showing {{ Math.min(listLimit, visibleStores.length) }} of {{ visibleStores.length }} list cards; the map shows all visible markers clustered.</span>
+        <span class="tiny">Map shows all {{ visibleStores.length }} matching stores.</span>
       </div>
     </template>
   </div>
@@ -174,11 +174,11 @@ function markerLabel(store) {
 
 function priceStatusText(store) {
   const status = store.price_sync_status || 'unavailable'
-  if (status === 'live') return 'Live retailer pricing available'
+  if (status === 'live') return 'Live retailer pricing'
   if (status === 'available') return 'Price source available'
-  if (status === 'community_only') return 'Community/manual observations only'
+  if (status === 'community_only') return 'Community/manual prices only'
   if (status === 'reference_only') return 'Reference data only (not branch price)'
-  return 'Pricing unavailable — no authorized source configured'
+  return 'Pricing unavailable — no authorized feed'
 }
 
 const visibleStores = computed(() => {
@@ -198,22 +198,24 @@ const visibleStores = computed(() => {
   return rows
 })
 
+const listedStores = computed(() => visibleStores.value.slice(0, listLimit.value))
+
 const groupedStores = computed(() => {
   const order = categoryFilter.value === 'all' ? ESTABLISHMENT_KEYS : [categoryFilter.value]
-  const allowed = new Set(visibleStores.value.slice(0, listLimit.value).map(store => String(store.id)))
+  const allowed = new Set(listedStores.value.map(store => String(store.id)))
   return order
     .map(key => ({
       key,
       label: ESTABLISHMENT_META[key]?.label || key,
       color: ESTABLISHMENT_META[key]?.color || '#E3DEE2',
-      stores: visibleStores.value.filter(store => store.category_key === key && allowed.has(String(store.id)))
+      stores: listedStores.value.filter(store => store.category_key === key && allowed.has(String(store.id)))
     }))
     .filter(group => group.stores.length)
 })
 
 watch([search, sortBy, categoryFilter], () => { listLimit.value = 30 })
 
-const allVisibleSelected = computed(() => visibleStores.value.length > 0 && visibleStores.value.every(store => isSelected(store.id)))
+const allListedSelected = computed(() => listedStores.value.length > 0 && listedStores.value.every(store => isSelected(store.id)))
 
 function emitSelection(ids) {
   emit('update:selectedIds', [...new Set(ids.map(Number))])
@@ -227,12 +229,12 @@ function toggleStore(store) {
   emitSelection([...current])
 }
 
-function selectAllVisible() {
+function selectAllListed() {
   const current = new Set((props.selectedIds || []).map(Number))
-  if (allVisibleSelected.value) {
-    for (const store of visibleStores.value) current.delete(Number(store.id))
+  if (allListedSelected.value) {
+    for (const store of listedStores.value) current.delete(Number(store.id))
   } else {
-    for (const store of visibleStores.value) current.add(Number(store.id))
+    for (const store of listedStores.value) current.add(Number(store.id))
   }
   emitSelection([...current])
 }

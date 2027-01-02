@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Habit Intelligence" subtitle="Consistency patterns from real logs — never guesses or streak edits." />
+    <PageHeader eyebrow="Dawn AI" title="Habit Intelligence" subtitle="Consistency patterns from real logs — no guesses or edits." />
 
     <div class="stack">
       <AiSectionNav />
@@ -17,7 +17,7 @@
 
       <template v-if="info">
         <p v-if="!ai.hasProvider || !ai.preferences?.ai_enabled" class="ai-local-hint">
-          <Info :size="14" /> Local deterministic analysis is shown. Configure an AI gateway in settings to let AI rephrase these facts.
+          <Info :size="14" /> Local deterministic analysis. Add an AI gateway in settings to rephrase these facts.
         </p>
 
         <!-- Not enough data -->
@@ -27,7 +27,7 @@
             <div class="grow">
               <p class="strong" style="font-size: 0.9rem; color: var(--tone-ink)">Not enough scheduled history yet</p>
               <p class="tiny" style="margin-top: 3px; line-height: 1.5; color: var(--tone-ink-soft)">
-                Habit patterns appear after a habit has at least 7 scheduled days in the last 28 days. You currently track {{ analysis.habits.length }} {{ analysis.habits.length === 1 ? 'habit' : 'habits' }}. Keep logging — rates and streaks are always computed from your real logs.
+                Patterns need at least 7 scheduled days in the last 28 days. Tracking {{ analysis.habits.length }} {{ analysis.habits.length === 1 ? 'habit' : 'habits' }} — rates come only from real logs.
               </p>
             </div>
           </div>
@@ -98,7 +98,7 @@
                   <span class="tiny ai-weekday__count">{{ day.completed }}/{{ day.scheduled }}</span>
                 </div>
               </div>
-              <p class="tiny" style="margin-top: 9px; line-height: 1.45">Weekdays are ranked only when at least 3 scheduled habit days were recorded.</p>
+              <p class="tiny" style="margin-top: 9px; line-height: 1.45">Ranked only with at least 3 scheduled habit days.</p>
             </ClayCard>
           </section>
 
@@ -124,7 +124,7 @@
                     </div>
                   </div>
                   <span v-if="habit.last28.rate !== null" class="ai-time-pill">{{ habit.last28.rate }}%</span>
-                  <span v-else class="ai-time-pill">Not enough data</span>
+                  <span v-else class="ai-time-pill">Needs more data</span>
                 </div>
                 <div style="margin-top: 9px">
                   <ProgressBar :value="habit.last28.rate || 0" :color="rateColor(habit.last28.rate)" :height="7" :aria-label="`${habit.name} consistency`" />
@@ -201,7 +201,7 @@
           <ClayCard :tone="insight && insight.evidence?.source === 'ai' ? 'lavender' : 'surface'" padding="md">
             <div v-if="insight" class="stack-sm">
               <div class="row-center" style="gap: 6px; flex-wrap: wrap">
-                <AiSourceBadge :source="insight.evidence?.source || 'local'" :label="insight.evidence?.source === 'ai' ? 'AI suggestion' : 'Local deterministic summary'" />
+                <AiSourceBadge :source="insight.evidence?.source || 'local'" :label="insight.evidence?.source === 'ai' ? 'AI suggestion' : 'Local summary'" />
                 <span class="tiny grow">{{ formatWhen(insight.created_at) }}</span>
                 <button type="button" class="icon-btn icon-btn--sm" aria-label="Delete this insight" :disabled="deletingId === insight.id" @click="removeInsight(insight.id)">
                   <Trash2 :size="15" />
@@ -213,11 +213,11 @@
               </ul>
               <p v-if="insight.evidence?.usedFallback && insight.evidence?.fallbackReason" class="tiny">Built on this device ({{ fallbackReason(insight.evidence.fallbackReason) }}).</p>
               <p v-else-if="insight.evidence?.provider" class="tiny">
-                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from your shared habit facts. Rates and streaks are computed locally.
+                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from shared habit facts. Rates computed locally.
               </p>
             </div>
             <p v-else class="tiny" style="line-height: 1.5">
-              No habit insight saved yet. Generate one for a short grounded summary; offline it uses local deterministic analysis.
+              No habit insight yet. Generate a short summary from your logs.
             </p>
             <div class="ai-insight-actions">
               <button type="button" class="btn btn-primary btn-sm" :disabled="generating" @click="generate">
@@ -230,7 +230,7 @@
               </button>
             </div>
             <p class="tiny" style="margin-top: 8px; line-height: 1.45">
-              Dawn AI never edits habit logs, schedules or XP. Accepting a suggestion only acknowledges it — adjustments happen in the Habits module.
+              Suggestions only — habit logs, schedules and XP stay unchanged.
             </p>
           </ClayCard>
         </section>
@@ -245,7 +245,7 @@
       </template>
     </div>
 
-    <ClaySheet v-model="historyOpen" title="Past habit insights" subtitle="Stored on this device. Delete any you no longer want.">
+    <ClaySheet v-model="historyOpen" title="Past habit insights" subtitle="Stored on this device.">
       <div v-if="!history.length" class="empty-inline">No saved habit insights yet.</div>
       <div v-else class="stack-sm">
         <div v-for="row in history" :key="row.id" class="ai-history-row">
@@ -334,7 +334,7 @@ function formatWhen(value) {
   }
 }
 function fallbackReason(reason) {
-  return { ai_disabled: 'AI is off in settings', sharing_disabled: 'habit sharing is off', no_provider: 'no AI gateway configured', local: 'local only' }[reason] || reason
+  return { ai_disabled: 'AI off', sharing_disabled: 'habit sharing off', no_provider: 'no gateway', local: 'local only' }[reason] || reason
 }
 
 async function load() {

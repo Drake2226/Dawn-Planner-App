@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="Journal Intelligence" subtitle="Consent-first reflection on your own words. Never a diagnosis." />
+    <PageHeader eyebrow="Dawn AI" title="Journal Intelligence" subtitle="Consent-first reflection on your words. Never a diagnosis." />
 
     <div class="stack">
       <AiSectionNav />
@@ -16,15 +16,15 @@
               <p class="eyebrow">Explicit opt-in required</p>
               <h2 class="ai-gate-title">Journal analysis is off</h2>
               <p class="ai-gate-text">
-                Dawn AI will not read, count, summarize or send your journal entries until you explicitly turn journal analysis on in Dawn AI settings. Emotion and theme analysis has its own separate consent.
+                Dawn AI will not read, count, summarize or send entries until you enable journal analysis in Settings. Emotion and theme analysis has separate consent.
               </p>
             </div>
           </div>
           <ul class="ai-gate-list">
-            <li>Excluded entries are removed before any counting, local analysis or AI context building.</li>
-            <li>Journal text is never written to logs, analytics or weekly snapshots, and is never used for training.</li>
-            <li>Generated insights can be deleted at any time. Turning consent off deletes them automatically.</li>
-            <li>Reflections are non-clinical and never diagnose a condition.</li>
+            <li>Excluded entries are removed before counting, analysis or AI context.</li>
+            <li>Journal text is never logged, sent to analytics, used in snapshots or used for training.</li>
+            <li>Delete insights anytime; turning consent off deletes them automatically.</li>
+            <li>Non-clinical reflections only — never a diagnosis.</li>
           </ul>
           <div class="ai-gate-actions">
             <button type="button" class="btn btn-primary btn-sm" @click="router.push('/ai/settings')">
@@ -57,13 +57,13 @@
             </button>
           </div>
           <div class="row-center" style="gap: 6px; flex-wrap: wrap; margin-top: 9px">
-            <AiSourceBadge source="local" label="Local deterministic analysis" />
+            <AiSourceBadge source="local" label="Local analysis" />
             <span class="tiny">{{ info.window.startDate }} → {{ info.window.endDate }}</span>
           </div>
           <p v-if="!info.consent.emotionEnabled" class="ai-consent-note">
             <Info :size="14" />
             <span>
-              Emotion and theme analysis is off. Keyword themes and mood summaries stay hidden until you enable that separate consent in settings.
+              Emotion and theme analysis is off. Enable its separate consent to see themes and mood.
               <button type="button" class="text-link" style="margin-left: 4px" @click="router.push('/ai/settings')">Open settings</button>
             </span>
           </p>
@@ -79,7 +79,7 @@
           <ClayCard tone="sky" padding="sm">
             <p class="eyebrow">Days written</p>
             <p class="ai-stat-value">{{ analysis.activeDays }}</p>
-            <p class="tiny">within the selected period</p>
+            <p class="tiny">in this period</p>
           </ClayCard>
           <ClayCard tone="mint" padding="sm">
             <p class="eyebrow">Words</p>
@@ -124,7 +124,7 @@
           </div>
           <p v-else class="tiny" style="line-height: 1.5">No keyword theme appeared in two or more included entries in this period.</p>
           <p class="ai-disclaimer">
-            <TriangleAlert :size="14" /> These are simple keyword matches, not an emotional assessment, diagnosis or clinical screening. Dawn AI does not diagnose health or mental health conditions.
+            <TriangleAlert :size="14" /> Keyword matches only — not an emotional assessment, diagnosis or clinical screening.
           </p>
 
           <div class="ai-mood-box">
@@ -141,7 +141,7 @@
             </template>
             <template v-else>
               <p class="tiny" style="margin-top: 3px; line-height: 1.45">
-                Only {{ analysis.moodSummary.recordedDays }} mood check-in{{ analysis.moodSummary.recordedDays === 1 ? '' : 's' }} recorded in this period. At least {{ analysis.moodSummary.minSample }} scored days are needed before showing an average mood.
+                Only {{ analysis.moodSummary.recordedDays }} check-in{{ analysis.moodSummary.recordedDays === 1 ? '' : 's' }} recorded. At least {{ analysis.moodSummary.minSample }} scored days are needed for an average.
                 <template v-if="analysis.moodSummary.mostFrequent"> Most frequent entry: {{ moodLabel(analysis.moodSummary.mostFrequent.mood) }} ({{ analysis.moodSummary.mostFrequent.days }} {{ analysis.moodSummary.mostFrequent.days === 1 ? 'day' : 'days' }}).</template>
               </p>
             </template>
@@ -200,11 +200,11 @@
                 Built on this device{{ insight.evidence.fallbackReason ? ` (${fallbackReason(insight.evidence.fallbackReason)})` : '' }} from included entries only.
               </p>
               <p v-else-if="insight.evidence?.provider" class="tiny" style="margin-top: 9px; line-height: 1.45">
-                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from {{ insight.evidence.entryCount }} included {{ insight.evidence.entryCount === 1 ? 'entry' : 'entries' }} (excluded entries were removed first). AI reflections are suggestions, not facts or diagnoses.
+                Written by {{ insight.evidence.provider }}{{ insight.evidence.model ? ` / ${insight.evidence.model}` : '' }} from {{ insight.evidence.entryCount }} included {{ insight.evidence.entryCount === 1 ? 'entry' : 'entries' }}. Suggestions only — not facts or diagnoses.
               </p>
             </template>
             <p v-else class="tiny" style="line-height: 1.5">
-              No reflection generated for this period yet. Dawn AI reads only your included entries and never produces clinical diagnoses. Offline, it produces a local non-clinical summary.
+              No reflection for this period yet. Generate one from included entries — local analysis works offline.
             </p>
 
             <div class="ai-insight-actions">
@@ -217,9 +217,9 @@
                 <RefreshCw :size="14" /> Refresh
               </button>
             </div>
-            <p v-if="analysis.entryCount === 0" class="tiny" style="margin-top: 8px">There are no included entries in this period, so there is nothing to reflect on yet. Adjust exclusions or write an entry.</p>
+            <p v-if="analysis.entryCount === 0" class="tiny" style="margin-top: 8px">No included entries in this period. Adjust exclusions or write an entry.</p>
             <p class="tiny" style="margin-top: 8px; line-height: 1.45">
-              Only up to 14 included entries and 7,000 characters are ever sent when AI is enabled. Journal content is never logged, used for analytics or used for training. This is not medical advice.
+              When AI is on, at most 14 entries / 7,000 characters are sent. Journal text is never logged, used for analytics or training. Not medical advice.
             </p>
           </ClayCard>
         </section>
@@ -234,7 +234,7 @@
         <ClayCard padding="sm">
           <p class="tiny ai-exclusion-note">
             <ShieldCheck :size="14" />
-            <span>Excluded entries are removed before any counting, analysis or AI context build. Changing an exclusion deletes previously generated journal insights so nothing outdated remains.</span>
+            <span>Excluded entries are never counted, analyzed or shared. Changing an exclusion clears older insights.</span>
           </p>
           <div v-if="loadingChoices" class="ai-mini-loading"><div class="boot-spinner"></div></div>
           <p v-else-if="!choices.length" class="tiny" style="padding: 10px 2px">No journal entries yet. Write an entry first to manage exclusions.</p>
@@ -261,14 +261,14 @@
       </section>
 
       <p class="tiny ai-footnote">
-        Privacy model: opt-in consent → remove excluded entries → local deterministic stats → bounded AI context (only if enabled and consented) → validated non-clinical output. Delete any generated insight above at any time.
+        Consent first: exclusions removed before analysis, AI context bounded, output non-clinical. Delete insights anytime.
       </p>
     </div>
 
-    <ClaySheet v-model="historyOpen" title="Past journal insights" subtitle="Saved on this device. Delete any or all at any time.">
+    <ClaySheet v-model="historyOpen" title="Past journal insights" subtitle="Saved on this device.">
       <div class="row-end" style="margin-bottom: 8px">
         <button v-if="history.length" type="button" class="btn btn-ghost btn-sm" :disabled="historyBusy" @click="deleteAllInsights">
-          <Trash2 :size="14" /> Delete all generated insights
+          <Trash2 :size="14" /> Delete all insights
         </button>
       </div>
       <div v-if="!history.length" class="empty-inline">No saved journal insights yet.</div>
@@ -359,7 +359,7 @@ function formatWhen(value) {
   }
 }
 function fallbackReason(reason) {
-  return { ai_disabled: 'AI is off in settings', no_provider: 'no AI gateway configured', local: 'local only' }[reason] || reason
+  return { ai_disabled: 'AI off', no_provider: 'no gateway', local: 'local only' }[reason] || reason
 }
 
 async function loadMoodLabels() {

@@ -1,6 +1,6 @@
 <template>
   <q-page class="page">
-    <PageHeader eyebrow="Dawn AI" title="AI Settings" subtitle="Providers, sharing, consent and data controls — all stored on this device." />
+    <PageHeader eyebrow="Dawn AI" title="AI Settings" subtitle="Providers, consent and data controls — stored on this device." />
 
     <div class="stack">
       <AiSectionNav />
@@ -31,7 +31,7 @@
         <div class="switch-row">
           <div class="switch-copy">
             <span class="switch-title">Enable Dawn AI</span>
-            <span class="tiny">When off, every AI feature still works with deterministic local analysis. No request is sent to any gateway.</span>
+            <span class="tiny">Off: all features use local analysis; no gateway requests are sent.</span>
           </div>
           <button
             type="button"
@@ -47,7 +47,7 @@
         <div class="switch-row">
           <div class="switch-copy">
             <span class="switch-title">Save assistant conversations</span>
-            <span class="tiny">Stores chat questions and answers in your local database. Never stored on the gateway. Action previews and confirmations are always recorded in AI actions for safety.</span>
+            <span class="tiny">Saves chats on this device only. Action previews and confirmations are always logged for safety.</span>
           </div>
           <button
             type="button"
@@ -68,7 +68,7 @@
         </div>
         <ClayCard padding="md">
           <p class="tiny" style="line-height: 1.5; margin-bottom: 8px">
-            These switches control which real app data may be included in requests to your configured AI gateway. Local deterministic features always work on-device. Only compact, task-relevant context is sent — never your full database.
+            Choose what may be sent to your gateway. Local analysis always works on-device; only compact, task-relevant context is sent.
           </p>
           <div v-for="row in sharingRows" :key="row.key" class="switch-row">
             <div class="switch-copy">
@@ -87,7 +87,7 @@
           </div>
           <div class="divider" style="margin: 10px 0 6px"></div>
           <p class="tiny" style="line-height: 1.45">
-            Sharing journal is part of the journal opt-in below. Turning it off also turns off journal analysis and emotion consent.
+            Journal sharing follows the opt-in below; turning it off also clears emotion consent.
           </p>
         </ClayCard>
       </section>
@@ -103,7 +103,7 @@
             <div class="switch-copy">
               <span class="switch-title">Allow journal analysis (explicit opt-in)</span>
               <span class="tiny">
-                Off by default. When on, Dawn AI may count and reflect on your journal entries that are not excluded, locally and — if a gateway is active — through your configured provider. Turning this off deletes generated journal insights.
+                Off by default. Allows reflection on non-excluded entries locally and via your gateway when active. Turning this off deletes generated insights.
               </span>
             </div>
             <button
@@ -121,7 +121,7 @@
             <div class="switch-copy">
               <span class="switch-title">Allow emotion &amp; theme analysis (separate consent)</span>
               <span class="tiny">
-                Allows keyword theme extraction and non-clinical mood summaries from included entries. Requires journal analysis. Turning this off withdraws theme/emotion consent and deletes generated journal insights. Never used for diagnosis.
+                Keyword themes and non-clinical mood summaries. Requires journal analysis; turning it off withdraws consent and deletes insights. Never a diagnosis.
               </span>
             </div>
             <button
@@ -136,7 +136,7 @@
           </div>
           <p class="ai-privacy-note">
             <ShieldCheck :size="14" />
-            <span>Journal text is never logged, sent to analytics or used for training. Excluded entries are removed before any counting, local analysis or AI context build. At most 14 entries / 7,000 characters are sent when AI is enabled.</span>
+            <span>Journal text is never logged, used for analytics or training. Excluded entries are removed first; at most 14 entries / 7,000 characters are sent when AI is on.</span>
           </p>
           <button type="button" class="btn btn-soft btn-sm" style="margin-top: 10px" @click="router.push('/ai/journal')">
             <NotebookPen :size="15" /> Manage per-entry exclusions
@@ -177,7 +177,7 @@
           <div class="switch-row">
             <div class="switch-copy">
               <span class="switch-title">Morning plan reminder</span>
-              <span class="tiny">A local notification reminds you to open Dawn AI. It does not generate a plan automatically.</span>
+              <span class="tiny">Local nudge to open Dawn AI; it does not generate a plan.</span>
             </div>
             <button type="button" class="switch" role="switch" :aria-checked="Boolean(planDraft.notify_morning_plan)" aria-label="Toggle morning plan reminder" @click="togglePlanBool('notify_morning_plan')"></button>
           </div>
@@ -188,7 +188,7 @@
           <div class="switch-row" style="margin-top: 6px">
             <div class="switch-copy">
               <span class="switch-title">Evening review reminder</span>
-              <span class="tiny">A gentle local reminder to review the day and prepare tomorrow.</span>
+              <span class="tiny">Gentle local reminder to review the day.</span>
             </div>
             <button type="button" class="switch" role="switch" :aria-checked="Boolean(planDraft.notify_evening_review)" aria-label="Toggle evening review reminder" @click="togglePlanBool('notify_evening_review')"></button>
           </div>
@@ -197,7 +197,7 @@
             <input v-model="planDraft.evening_review_time" class="field-input" type="time" :disabled="!planDraft.notify_evening_review" @input="planDirty = true" />
           </label>
           <p class="tiny" style="line-height: 1.45; margin-top: 4px">
-            Reminders use the app's local notification system. Make sure global reminders are on in Settings → Notifications.
+            Uses local notifications. Enable global reminders in Settings → Notifications.
           </p>
           <div class="row-end" style="margin-top: 10px; gap: 8px">
             <button type="button" class="btn btn-ghost btn-sm" :disabled="!planDirty || savingPlan" @click="resetPlanDraft">Reset</button>
@@ -218,11 +218,11 @@
         </div>
         <ClayCard padding="md">
           <p class="tiny" style="line-height: 1.5">
-            Dawn AI talks only to a server-side gateway that holds provider API keys. Add the gateway URL here — never paste provider API keys into this app. If no gateway is configured, all features use local deterministic analysis.
+            Dawn AI talks only to a server-side gateway that holds provider keys. Never paste provider API keys here; without a gateway, local analysis is used.
           </p>
           <div v-if="!providers.length" class="ai-provider-empty">
             <p class="strong" style="font-size: 0.84rem">No gateway configured yet</p>
-            <p class="tiny" style="margin-top: 3px; line-height: 1.45">Run the reference gateway in <code>server/ai-gateway</code> (see <code>docs/dawn-ai.md</code>), then add its URL, for example <code>https://your-gateway.example.com</code>.</p>
+            <p class="tiny" style="margin-top: 3px; line-height: 1.45">Run the gateway in <code>server/ai-gateway</code> (see <code>docs/dawn-ai.md</code>), then add its URL.</p>
             <button type="button" class="btn btn-primary btn-sm" style="margin-top: 10px" @click="openProvider()">
               <Plus :size="15" /> Add gateway
             </button>
@@ -283,13 +283,13 @@
         </div>
         <ClayCard padding="md">
           <p class="tiny" style="line-height: 1.5">
-            If your gateway sets <code>DAWN_AI_GATEWAY_TOKEN</code>, enter the same value here. It is stored only in device Preferences encrypted with the local vault key, or kept in memory for this session if encryption is unavailable. It is never written to the database and never shown again.
+            Matches <code>DAWN_AI_GATEWAY_TOKEN</code>. Stored encrypted in device Preferences (or memory this session), never in the database or shown again.
           </p>
           <div class="row-center" style="gap: 6px; flex-wrap: wrap; margin-top: 8px">
             <span class="badge" :class="ai.status?.tokenStored ? 'badge--mint' : 'badge--pastel'">
               {{ ai.status?.tokenStored ? 'Token saved (encrypted)' : 'No stored token' }}
             </span>
-            <span class="tiny">Leave empty if your gateway is only reachable from your device or does not require a token.</span>
+            <span class="tiny">Leave empty if your gateway needs no token.</span>
           </div>
           <div class="ai-token-row">
             <input
@@ -341,7 +341,7 @@
             </div>
           </div>
           <p class="tiny" style="margin-top: 8px; line-height: 1.45">
-            Usage metadata stores feature name, provider/model label, token counts, latency and status. It never stores prompt or response text. Average latency: {{ usage.avg_latency_ms || 0 }} ms.
+            Stores feature, provider/model, tokens, latency and status — never prompts or responses. Avg latency: {{ usage.avg_latency_ms || 0 }} ms.
           </p>
 
           <div class="ai-danger-zone">
@@ -360,7 +360,7 @@
               <div class="grow" style="min-width: 0">
                 <p class="strong" style="font-size: 0.82rem">Delete all AI-generated data</p>
                 <p class="tiny" style="line-height: 1.45">
-                  Permanently deletes AI conversations, messages, action previews, insights, recommendations, daily plans, weekly reviews and usage history. Your tasks, habits, budget records, journal entries, AI preferences, providers and journal exclusions are NOT deleted.
+                  Deletes AI conversations, insights, recommendations, plans, reviews and usage history. Tasks, habits, budget records, journal entries, preferences, providers and exclusions are kept.
                 </p>
               </div>
               <button v-if="!confirmDelete" type="button" class="btn btn-ghost btn-sm" :disabled="deletingData" @click="confirmDelete = true">
@@ -369,7 +369,7 @@
             </div>
             <div v-if="confirmDelete" class="ai-confirm-box" role="alertdialog" aria-label="Confirm deleting AI-generated data">
               <p class="strong" style="font-size: 0.8rem">Delete all generated plans, reviews, insights, conversations and action history?</p>
-              <p class="tiny" style="margin-top: 3px; line-height: 1.45">This cannot be undone. Normal app records and journal exclusions stay intact.</p>
+              <p class="tiny" style="margin-top: 3px; line-height: 1.45">Cannot be undone. App records and journal exclusions stay intact.</p>
               <div class="row-end" style="gap: 8px; margin-top: 9px">
                 <button type="button" class="btn btn-ghost btn-sm" :disabled="deletingData" @click="confirmDelete = false">Cancel</button>
                 <button type="button" class="btn btn-danger btn-sm" :disabled="deletingData" @click="deleteGeneratedData">
@@ -384,7 +384,7 @@
       </section>
 
       <p class="tiny ai-footnote">
-        Provider keys belong only in the gateway server environment. Tests with mock gateways verify transport and fallbacks; live provider validation must be done with your own credentials in the gateway. See <code>docs/dawn-ai.md</code>.
+        Provider keys belong only in the gateway server environment. See <code>docs/dawn-ai.md</code> for setup.
       </p>
     </div>
 
@@ -401,7 +401,7 @@
       <label class="field">
         <span class="field-label">Gateway URL</span>
         <input v-model.trim="providerForm.endpoint" class="field-input" type="url" inputmode="url" maxlength="300" placeholder="https://ai-gateway.example.com" autocomplete="off" spellcheck="false" />
-        <span class="field-hint">HTTPS is required (http://localhost is allowed for local development only). Do not include credentials in the URL.</span>
+        <span class="field-hint">HTTPS required (http://localhost allowed for local dev). No credentials in the URL.</span>
       </label>
       <div class="field-row">
         <label class="field">
@@ -427,20 +427,20 @@
       <div class="switch-row">
         <div class="switch-copy">
           <span class="switch-title">Enabled</span>
-          <span class="tiny">Disabled gateways are skipped without error; local analysis is used instead.</span>
+          <span class="tiny">Disabled gateways are skipped; local analysis is used instead.</span>
         </div>
         <button type="button" class="switch" role="switch" :aria-checked="Boolean(providerForm.enabled)" aria-label="Toggle gateway enabled" @click="providerForm.enabled = !providerForm.enabled"></button>
       </div>
       <div class="switch-row">
         <div class="switch-copy">
           <span class="switch-title">Use as default gateway</span>
-          <span class="tiny">The default gateway is tried first. Disabled fallback gateways are skipped.</span>
+          <span class="tiny">Tried first. Disabled gateways are skipped.</span>
         </div>
         <button type="button" class="switch" role="switch" :aria-checked="Boolean(providerForm.is_default)" :disabled="editingProviderIsDefault" aria-label="Toggle default gateway" @click="providerForm.is_default = !providerForm.is_default"></button>
       </div>
       <p class="ai-provider-warning">
         <ShieldCheck :size="15" />
-        <span>Never enter provider API keys, passwords or secrets here. Put provider keys only in the gateway server's environment. This form stores only the gateway URL, model label and non-secret options.</span>
+        <span>Never enter provider API keys or secrets here. Keys belong only in the gateway server env; this form stores URL, model and non-secret options.</span>
       </p>
       <template #footer>
         <button type="button" class="btn btn-ghost btn-sm" :disabled="providerSaving" @click="providerSheetOpen = false">Cancel</button>
@@ -524,13 +524,13 @@ function blankProviderForm() {
 const providerForm = reactive(blankProviderForm())
 
 const sharingRows = [
-  { key: 'share_tasks', title: 'Tasks', desc: 'Task titles, due dates, priorities and notes for planning and answers.', effective: true },
-  { key: 'share_calendar', title: 'Calendar events', desc: 'Event titles and times so plans avoid conflicts with fixed commitments.', effective: true },
-  { key: 'share_finance', title: 'Finance & budget', desc: 'Recorded transaction totals, budgets, anomalies and forecast labels for budget intelligence.', effective: true },
-  { key: 'share_habits', title: 'Habits', desc: 'Habit names, schedules, completion rates and streaks for habit intelligence.', effective: true },
-  { key: 'share_goals', title: 'Goals', desc: 'Goal titles, progress and target dates for planning and reviews. Never includes private journal text.', effective: true },
-  { key: 'share_wellness', title: 'Wellness & focus', desc: 'Focus session durations in weekly reviews. No medical or journal content.', effective: true },
-  { key: 'share_journal', title: 'Journal entries', desc: 'Controlled by journal consent below. Turning this off disables journal analysis and emotion consent.', effective: true }
+  { key: 'share_tasks', title: 'Tasks', desc: 'Titles, due dates and priorities.', effective: true },
+  { key: 'share_calendar', title: 'Calendar events', desc: 'Event titles and times for conflict checks.', effective: true },
+  { key: 'share_finance', title: 'Finance & budget', desc: 'Recorded totals, budgets, anomalies and forecast labels.', effective: true },
+  { key: 'share_habits', title: 'Habits', desc: 'Names, schedules, completion rates and streaks.', effective: true },
+  { key: 'share_goals', title: 'Goals', desc: 'Titles, progress and target dates. Never journal text.', effective: true },
+  { key: 'share_wellness', title: 'Wellness & focus', desc: 'Focus durations in weekly reviews.', effective: true },
+  { key: 'share_journal', title: 'Journal entries', desc: 'Follows journal opt-in below.', effective: true }
 ]
 
 const providers = computed(() => ai.status?.providers || [])
@@ -550,10 +550,10 @@ const statusTitle = computed(() => {
 })
 const statusText = computed(() => {
   if (!ai.preferences) return ''
-  if (!ai.preferences.ai_enabled) return 'AI gateway requests are off. Every feature uses deterministic local analysis on this device.'
-  if (!ai.hasProvider) return 'Add and enable a gateway below to get AI wording. Until then, local deterministic analysis is used for every feature.'
+  if (!ai.preferences.ai_enabled) return 'Gateway requests are off — every feature uses local analysis.'
+  if (!ai.hasProvider) return 'Add and enable a gateway for AI wording; local analysis works meanwhile.'
   const provider = ai.status?.defaultProvider
-  return `Default gateway: ${provider?.endpoint || ''}${provider?.model && provider.model !== 'default' ? ` · model ${provider.model}` : ''}. Requests include only what your sharing switches allow.`
+  return `Default: ${provider?.endpoint || ''}${provider?.model && provider.model !== 'default' ? ` · ${provider.model}` : ''}. Only data allowed above is sent.`
 })
 
 function pref(key) {
@@ -590,11 +590,11 @@ async function togglePref(key, value) {
   try {
     await ai.savePreferences({ [key]: value })
     if (key === 'journal_analysis_enabled' && before.journal_analysis_enabled && !value) {
-      ui.notify('Journal analysis turned off. Emotion consent was cleared and generated journal insights were deleted.', 'info')
+      ui.notify('Journal analysis off. Emotion consent cleared and insights deleted.', 'info')
     } else if (key === 'journal_emotion_analysis_enabled' && before.journal_emotion_analysis_enabled && !value) {
       ui.notify('Emotion/theme consent withdrawn and journal insights were deleted.', 'info')
     } else if (key === 'share_journal' && before.share_journal && !value) {
-      ui.notify('Journal sharing turned off. Journal analysis was disabled and generated journal insights were deleted.', 'info')
+      ui.notify('Journal sharing off. Analysis disabled and insights deleted.', 'info')
     } else if (key === 'journal_analysis_enabled' && value) {
       ui.notify('Journal analysis enabled. Per-entry exclusions still apply.', 'success')
     } else if (key === 'journal_emotion_analysis_enabled' && value) {
@@ -801,7 +801,7 @@ async function saveToken() {
     tokenInput.value = ''
     tokenMessage.value = result.stored
       ? 'Token saved encrypted on this device.'
-      : 'Secure persistent storage is unavailable here, so the token is kept in memory for this session only and is not written to disk.'
+      : 'Secure storage unavailable — token kept in memory for this session only.'
     await ai.refresh(true)
     ui.notify(result.stored ? 'Gateway token saved' : 'Token kept for this session only', result.stored ? 'success' : 'info')
   } catch (error) {
