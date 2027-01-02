@@ -48,9 +48,9 @@
           <tr>
             <th class="price-compare__product-col">Product</th>
             <th v-for="branch in visibleBranches" :key="branch.id" class="price-compare__store-col">
-              <span class="price-compare__cat-dot" :style="{ background: categoryColor(branch.category_key) }"></span>
+              <span class="price-compare__cat-dot" :style="{ background: branchColor(branch) }"></span>
               <span>{{ branchLabel(branch) }}</span>
-              <span class="price-compare__store-cat">{{ categoryLabel(branch.category_key) }}</span>
+              <span class="price-compare__store-cat">{{ branchRetailerLabel(branch) }}</span>
             </th>
           </tr>
         </thead>
@@ -132,6 +132,7 @@ import StorePriceStatus from './StorePriceStatus.vue'
 import { formatMoney } from 'src/utils/money'
 import { formatQuantity } from 'src/utils/shopping/units'
 import { ESTABLISHMENT_META } from 'src/utils/shopping/constants'
+import { GROCERY_RETAILERS, classifyRetailerSlug, retailerLabel } from 'src/utils/shopping/retailers'
 
 const props = defineProps({
   rows: { type: Array, default: () => [] },
@@ -161,8 +162,15 @@ function categoryLabel(key) {
   }
   return map[key] || String(key || 'Other').replace(/_/g, ' ')
 }
-function categoryColor(key) {
-  return ESTABLISHMENT_META[key]?.color || '#E3DEE2'
+function branchRetailerSlug(branch) {
+  return branch?.retailer_slug || classifyRetailerSlug([branch?.name, branch?.store_name].filter(Boolean).join(' '), branch?.category_key)
+}
+function branchRetailerLabel(branch) {
+  return branch?.retailer_name || retailerLabel(branchRetailerSlug(branch))
+}
+function branchColor(branch) {
+  const slug = branchRetailerSlug(branch)
+  return GROCERY_RETAILERS.find(item => item.slug === slug)?.color || ESTABLISHMENT_META[branch?.category_key]?.color || '#E3DEE2'
 }
 function branchLabel(branch) {
   return branch ? `${branch.name}${branch.branch_name ? ` · ${branch.branch_name}` : ''}` : 'Store'

@@ -8,6 +8,14 @@ import {
   TABLE_NAMES
 } from '../../src/database/schema/schema.js'
 import {
+  DEFAULT_PROVIDER_INTEGRATIONS,
+  RETAILER_SEED_ROWS,
+  SHOPPING_BATCH11_ALTERS,
+  SHOPPING_BATCH11_INDEX_STATEMENTS,
+  SHOPPING_BATCH11_STATEMENTS,
+  SHOPPING_BATCH11_TABLE_NAMES
+} from '../../src/database/schema/shoppingBatch11Schema.js'
+import {
   BUDGET_INDEX_STATEMENTS,
   BUDGET_SCHEMA_STATEMENTS,
   BUDGET_TABLE_NAMES
@@ -1247,6 +1255,43 @@ test('migrations 6-21 preserve legacy data and add the complete finance, journal
     }
     db.run('PRAGMA user_version = 23')
 
+    // Migration 24 (mirrors src/database/migrations/index.js).
+    for (const statement of SHOPPING_BATCH11_STATEMENTS) db.run(statement)
+    for (const item of SHOPPING_BATCH11_ALTERS) {
+      const info = rowsOf(db, `PRAGMA table_info("${item.table}")`)
+      if (!info.some(row => row.name === item.column)) {
+        db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+      }
+    }
+    for (const statement of SHOPPING_BATCH11_INDEX_STATEMENTS) db.run(statement)
+    for (const retailer of RETAILER_SEED_ROWS) {
+      db.run(
+        `INSERT OR IGNORE INTO grocery_retailers
+          (name, slug, integration_status, source_provider, source_providers, is_active, supported_price_types,
+           api_available, auth_status, branch_coverage, pricing_scope, verification_status, color, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          retailer.name, retailer.slug, retailer.integrationStatus, retailer.sourceProviders[0] || '',
+          JSON.stringify(retailer.sourceProviders || []), retailer.supported_price_types, retailer.api_available,
+          retailer.auth_status, retailer.branch_coverage, retailer.pricingScope, retailer.verification_status,
+          retailer.color, retailer.notes || '', NOW, NOW
+        ]
+      )
+    }
+    for (const provider of DEFAULT_PROVIDER_INTEGRATIONS) {
+      db.run(
+        `INSERT OR IGNORE INTO provider_integrations
+          (provider_name, provider_type, integration_status, credential_location, monthly_quota, daily_quota,
+           requests_used_month, requests_used_day, usage_month, usage_day, last_successful_sync, last_error, enabled, config_json, created_at, updated_at)
+         VALUES (?, ?, ?, 'server_env', ?, ?, 0, 0, '', '', NULL, '', ?, ?, ?, ?)`,
+        [
+          provider.provider_name, provider.provider_type, provider.integration_status,
+          provider.monthly_quota, provider.daily_quota, provider.enabled, provider.config_json, NOW, NOW
+        ]
+      )
+    }
+    db.run('PRAGMA user_version = 24')
+
     for (const table of SHOPPING_BATCH10_TABLE_NAMES) {
       assert.ok(TABLE_NAMES.includes(table), `${table} should be in backup TABLE_NAMES`)
     }
@@ -1318,8 +1363,27 @@ test('migrations 6-21 preserve legacy data and add the complete finance, journal
       [NOW]
     )
 
-    assert.equal(SCHEMA_VERSION, 23)
+    assert.equal(SCHEMA_VERSION, 24)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
+
+    // Migration 24: canonical 12 retailers, provider metadata, mapping and sync logs.
+    for (const table of SHOPPING_BATCH11_TABLE_NAMES) {
+      assert.ok(TABLE_NAMES.includes(table), `${table} should be in backup TABLE_NAMES`)
+    }
+    const retailers = rowsOf(db, 'SELECT slug, integration_status FROM grocery_retailers ORDER BY id')
+    assert.equal(retailers.length, 12)
+    assert.deepEqual(new Set(retailers.map(row => row.slug)), new Set([
+      'sm_supermarket', 'puregold', 'robinsons_supermarket', 'snr', 'landers', 'waltermart',
+      'sm_hypermarket', 'savemore', 'other_grocery', 'metro_supermarket', 'marketplace_rustans', 'shopwise'
+    ]))
+    assert.ok(retailers.every(row => row.integration_status !== 'live'))
+    const providers = rowsOf(db, 'SELECT provider_name, enabled FROM provider_integrations ORDER BY provider_name')
+    assert.equal(providers.length, 5)
+    assert.ok(!providers.some(row => row.provider_name === 'apihubph' && Number(row.enabled) === 1))
+    const observationColumns = rowsOf(db, 'PRAGMA table_info(price_observations)').map(row => row.name)
+    for (const column of ['retailer_id', 'regular_price_minor', 'promotional_price_minor', 'member_price_minor', 'pricing_scope', 'price_location', 'cache_expires_at', 'source_attribution', 'retailer_url', 'verification_state']) {
+      assert.ok(observationColumns.includes(column), `price_observations.${column} should exist`)
+    }
 
     // Every declared table (including the budget, finance and journal tables) exists.
     const existingTables = new Set(

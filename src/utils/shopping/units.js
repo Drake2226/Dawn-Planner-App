@@ -133,3 +133,25 @@ export function parseQuantityText(text) {
     unit: normalizeUnit(match[2] || 'pc')
   }
 }
+
+// Parses pack sizes such as "1L", "500 ml", "6x500ml", or "2-pack".
+// Multipliers are applied only for count-style or explicit pack syntax, and
+// unknown text stays a single piece instead of being guessed.
+export function parsePackSize(text) {
+  const raw = String(text || '').trim().toLowerCase().replace(/,/g, '')
+  if (!raw) return { quantity: 1, unit: 'pc' }
+  const packOnly = raw.match(/^(\d+(?:\.\d+)?)\s*-?\s*(?:pack|packs|pc|pcs|pieces?)$/)
+  if (packOnly) return { quantity: Math.max(1, Number(packOnly[1]) || 1), unit: 'pc' }
+  const multi = raw.match(/(\d+)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|g|grams?|mg|ml|milliliters?|l|liters?|litres?|pcs?|pieces?|pack|packs)?/)
+  if (multi) {
+    const count = Math.max(1, Number(multi[1]) || 1)
+    const amount = Number(multi[2]) || 1
+    const unit = normalizeUnit(multi[3] || 'pc')
+    return { quantity: count * amount, unit: unit === 'pack' ? 'pc' : unit }
+  }
+  const match = raw.match(/(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|g|grams?|mg|ml|milliliters?|l|liters?|litres?|pcs?|pieces?|pack|packs)?/)
+  if (!match) return { quantity: 1, unit: 'pc' }
+  const quantity = Number(match[1]) || 1
+  const unit = normalizeUnit(match[2] || 'pc')
+  return { quantity: quantity > 0 ? quantity : 1, unit: unit === 'pack' ? 'pc' : unit }
+}

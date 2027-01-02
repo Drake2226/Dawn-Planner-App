@@ -14,6 +14,7 @@
 //   DAWN_AI_MOCK_MODEL         model label shown in mock mode (default mock-local)
 import http from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
+import { createGroceryGateway } from './grocery.mjs'
 
 const VERSION = '1.0.0'
 const GATEWAY_NAME = 'dawn-ai-gateway'
@@ -22,6 +23,7 @@ const HOST = process.env.HOST || '0.0.0.0'
 const GATEWAY_TOKEN = String(process.env.DAWN_AI_GATEWAY_TOKEN || '').trim()
 const ALLOWED_ORIGIN = String(process.env.DAWN_AI_ALLOWED_ORIGIN || '*').trim() || '*'
 const MAX_BODY_BYTES = 256 * 1024
+const groceryGateway = createGroceryGateway()
 
 function safeEqual(a, b) {
   const left = Buffer.from(String(a || ''))
@@ -295,8 +297,21 @@ const server = http.createServer(async (req, res) => {
         provider: provider.name,
         model: provider.model,
         mode: provider.name === 'mock' ? 'mock' : 'live',
-        features: ['daily_plan', 'budget_insight', 'habit_insight', 'journal_insight', 'weekly_review', 'answer', 'control_action']
+        features: ['daily_plan', 'budget_insight', 'habit_insight', 'journal_insight', 'weekly_review', 'answer', 'control_action'],
+        grocery_gateway: true
       })
+    }
+    if (url.pathname.startsWith('/v1/grocery/')) {
+      if (!authorized(req)) return finish(401, { ok: false, error: 'unauthorized' })
+      const body = method === 'GET' ? null : await readJson(req)
+      featureLabel = `grocery:${url.pathname.split('/').slice(-2).join('/')}`.slice(0, 40)
+      const result = await groceryGateway.handle({
+        method,
+        pathname: url.pathname,
+        searchParams: url.searchParams,
+        body
+      })
+      return finish(result.status, result.payload)
     }
     if (url.pathname === '/v1/ai/complete' && method === 'POST') {
       if (!authorized(req)) return finish(401, { ok: false, error: 'unauthorized' })

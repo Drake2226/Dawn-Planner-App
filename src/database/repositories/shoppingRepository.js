@@ -1,6 +1,7 @@
 // Repository for AI Shopping Intelligence. All money values are integer minor
 // units. Provider secrets are intentionally never persisted here.
 import { insert, query, run } from 'src/database/connection'
+import { classifyRetailerSlug } from 'src/utils/shopping/retailers'
 import { nowISO, placeholders, updateById } from './helpers'
 
 function parseJson(value, fallback = {}) {
@@ -41,6 +42,198 @@ export async function getShoppingCategoryBySlug(slug) {
 
 export async function listEstablishmentCategories() {
   return query('SELECT * FROM grocery_establishment_categories ORDER BY sort_order, id')
+}
+
+// ---------- Canonical retailers, providers, mappings and sync logs ----------
+
+function hydrateRetailer(row) {
+  if (!row) return null
+  return {
+    ...row,
+    is_active: bool(row.is_active),
+    api_available: bool(row.api_available),
+    source_providers: parseJson(row.source_providers, []),
+    supported_price_types: parseJson(row.supported_price_types, ['regular'])
+  }
+}
+
+export async function listGroceryRetailers({ activeOnly = false } = {}) {
+  const rows = await query(
+    `SELECT r.*, (SELECT COUNT(*) FROM grocery_store_branches b WHERE b.retailer_id = r.id) AS branch_count
+     FROM grocery_retailers r
+     ${activeOnly ? 'WHERE r.is_active = 1' : ''}
+     ORDER BY r.id`
+  )
+  return rows.map(row => ({ ...hydrateRetailer(row), branch_count: Number(row.branch_count) || 0 }))
+}
+
+export async function getGroceryRetailer(id) {
+  const rows = await query('SELECT * FROM grocery_retailers WHERE id = ?', [id])
+  return hydrateRetailer(rows[0] || null)
+}
+
+export async function getGroceryRetailerBySlug(slug) {
+  const rows = await query('SELECT * FROM grocery_retailers WHERE slug = ?', [String(slug || '')])
+  return hydrateRetailer(rows[0] || null)
+}
+
+export async function updateGroceryRetailer(id, data = {}) {
+  const allowed = ['integration_status', 'source_provider', 'source_providers', 'is_active', 'supported_price_types', 'api_available', 'auth_status', 'branch_coverage', 'pricing_scope', 'last_successful_retrieval', 'verification_status', 'notes']
+  const clean = {}
+  for (const key of allowed) {
+    if (data[key] === undefined) continue
+    if (['source_providers', 'supported_price_types'].includes(key)) clean[key] = JSON.stringify(data[key] || [])
+    else if (['is_active', 'api_available'].includes(key)) clean[key] = data[key] ? 1 : 0
+    else clean[key] = data[key]
+  }
+  if (Object.keys(clean).length) {
+    await run(
+      `UPDATE grocery_retailers SET ${Object.keys(clean).map(key => `${key} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+      [...Object.values(clean), nowISO(), id]
+    )
+  }
+  return getGroceryRetailer(id)
+}
+
+function hydrateProviderIntegration(row) {
+  if (!row) return null
+  return {
+    ...row,
+    enabled: bool(row.enabled),
+    config: parseJson(row.config_json, {})
+  }
+}
+
+export async function listProviderIntegrations() {
+  const rows = await query('SELECT * FROM provider_integrations ORDER BY provider_name')
+  return rows.map(hydrateProviderIntegration)
+}
+
+export async function getProviderIntegration(providerName) {
+  const rows = await query('SELECT * FROM provider_integrations WHERE provider_name = ?', [String(providerName || '')])
+  return hydrateProviderIntegration(rows[0] || null)
+}
+
+export async function upsertProviderIntegration(providerName, data = {}) {
+  const existing = await getProviderIntegration(providerName)
+  const now = nowISO()
+  if (!existing) {
+    await run(
+      `INSERT OR IGNORE INTO provider_integrations
+        (provider_name, provider_type, integration_status, credential_location, monthly_quota, daily_quota,
+         requests_used_month, requests_used_day, usage_month, usage_day, last_successful_sync, last_error, enabled, config_json, created_at, updated_at)
+       VALUES (?, ?, ?, 'server_env', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        providerName, data.provider_type || 'price_api', data.integration_status || 'disabled',
+        data.monthly_quota ?? null, data.daily_quota ?? null,
+        data.requests_used_month ?? 0, data.requests_used_day ?? 0,
+        data.usage_month || '', data.usage_day || '', data.last_successful_sync || null,
+        data.last_error || '', data.enabled ? 1 : 0,
+        JSON.stringify(data.config || {}), now, now
+      ]
+    )
+    return getProviderIntegration(providerName)
+  }
+  const allowed = ['provider_type', 'integration_status', 'monthly_quota', 'daily_quota', 'requests_used_month', 'requests_used_day', 'usage_month', 'usage_day', 'last_successful_sync', 'last_error', 'enabled']
+  const clean = {}
+  for (const key of allowed) {
+    if (data[key] !== undefined) clean[key] = key === 'enabled' ? (data[key] ? 1 : 0) : data[key]
+  }
+  if (data.config !== undefined) clean.config_json = JSON.stringify(data.config || {})
+  if (Object.keys(clean).length) {
+    await run(
+      `UPDATE provider_integrations SET ${Object.keys(clean).map(key => `${key} = ?`).join(', ')}, updated_at = ? WHERE provider_name = ?`,
+      [...Object.values(clean), now, providerName]
+    )
+  }
+  return getProviderIntegration(providerName)
+}
+
+export async function createProviderSyncLog(data = {}) {
+  const id = await insert(
+    `INSERT INTO provider_sync_logs (provider_name, action, status, http_status, credits_charged, duration_ms, message, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      String(data.provider_name || '').slice(0, 80), String(data.action || 'request').slice(0, 80),
+      String(data.status || 'ok').slice(0, 40), data.http_status ?? null,
+      Math.max(0, Math.round(Number(data.credits_charged) || 0)), Math.max(0, Math.round(Number(data.duration_ms) || 0)),
+      String(data.message || '').slice(0, 400), data.created_at || nowISO()
+    ]
+  )
+  return id
+}
+
+export async function listProviderSyncLogs({ providerName = '', limit = 50 } = {}) {
+  const clauses = ['1 = 1']
+  const values = []
+  if (providerName) { clauses.push('provider_name = ?'); values.push(providerName) }
+  return query(
+    `SELECT * FROM provider_sync_logs WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [...values, Math.max(1, Number(limit) || 50)]
+  )
+}
+
+function hydrateMapping(row) {
+  if (!row) return null
+  return { ...row, match_confidence: Number(row.match_confidence) || 0 }
+}
+
+export async function listRetailerProductMappings({ retailerId = null, variantId = null, limit = 200 } = {}) {
+  const clauses = ['1 = 1']
+  const values = []
+  if (retailerId) { clauses.push('m.retailer_id = ?'); values.push(Number(retailerId)) }
+  if (variantId) { clauses.push('m.variant_id = ?'); values.push(Number(variantId)) }
+  const rows = await query(
+    `SELECT m.*, r.name AS retailer_name, r.slug AS retailer_slug, v.name AS variant_name, p.name AS product_name
+     FROM retailer_product_mappings m
+     JOIN grocery_retailers r ON r.id = m.retailer_id
+     LEFT JOIN product_variants v ON v.id = m.variant_id
+     LEFT JOIN products p ON p.id = m.product_id
+     WHERE ${clauses.join(' AND ')} ORDER BY m.updated_at DESC, m.id DESC LIMIT ?`,
+    [...values, Math.max(1, Number(limit) || 200)]
+  )
+  return rows.map(hydrateMapping)
+}
+
+export async function upsertRetailerProductMapping(data = {}) {
+  const now = nowISO()
+  const retailerId = Number(data.retailer_id)
+  const externalId = String(data.external_product_id || '').trim().slice(0, 200)
+  if (!retailerId || !externalId) throw new Error('Retailer and external product ID are required.')
+  const existing = (await query(
+    'SELECT * FROM retailer_product_mappings WHERE retailer_id = ? AND external_product_id = ? LIMIT 1',
+    [retailerId, externalId]
+  ))[0]
+  const payload = {
+    product_id: data.product_id ?? null,
+    variant_id: data.variant_id ?? null,
+    external_product_name: String(data.external_product_name || '').slice(0, 240),
+    external_product_url: String(data.external_product_url || '').slice(0, 700),
+    match_method: ['barcode', 'brand_name', 'normalized_name', 'manual'].includes(data.match_method) ? data.match_method : 'manual',
+    match_confidence: Math.max(0, Math.min(1, Number(data.match_confidence) || 0)),
+    updated_at: now
+  }
+  if (existing) {
+    const keys = Object.keys(payload)
+    await run(
+      `UPDATE retailer_product_mappings SET ${keys.map(key => `${key} = ?`).join(', ')} WHERE id = ?`,
+      [...keys.map(key => payload[key]), existing.id]
+    )
+    const rows = await query('SELECT * FROM retailer_product_mappings WHERE id = ?', [existing.id])
+    return hydrateMapping(rows[0])
+  }
+  const id = await insert(
+    `INSERT INTO retailer_product_mappings
+      (retailer_id, product_id, variant_id, external_product_id, external_product_name, external_product_url, match_method, match_confidence, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [retailerId, payload.product_id, payload.variant_id, externalId, payload.external_product_name, payload.external_product_url, payload.match_method, payload.match_confidence, now, now]
+  )
+  const rows = await query('SELECT * FROM retailer_product_mappings WHERE id = ?', [id])
+  return hydrateMapping(rows[0])
+}
+
+export async function deleteRetailerProductMapping(id) {
+  await run('DELETE FROM retailer_product_mappings WHERE id = ?', [id])
 }
 
 // ---------- Stores and branches ----------
@@ -91,8 +284,12 @@ export async function getOrCreateGroceryStore({ name, brand_key = 'other_grocery
 
 export async function getBranch(id) {
   const rows = await query(
-    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key
-     FROM grocery_store_branches b LEFT JOIN grocery_stores s ON s.id = b.store_id WHERE b.id = ?`,
+    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key,
+            r.name AS retailer_name, r.slug AS retailer_slug
+     FROM grocery_store_branches b
+     LEFT JOIN grocery_stores s ON s.id = b.store_id
+     LEFT JOIN grocery_retailers r ON r.id = b.retailer_id
+     WHERE b.id = ?`,
     [id]
   )
   return hydrateBranch(rows[0] || null)
@@ -127,8 +324,14 @@ export async function upsertGroceryBranch(candidate = {}) {
       })
   const existing = externalId ? await getBranchByExternalId(source, externalId) : null
   const now = nowISO()
+  const retailerSlug = candidate.retailer_slug || classifyRetailerSlug(
+    [candidate.name, candidate.store_name, candidate.branch_name, brandStoreName].filter(Boolean).join(' '),
+    categoryKey
+  )
+  const retailer = candidate.retailer_id ? null : await getGroceryRetailerBySlug(retailerSlug)
   const payload = {
     store_id: store?.id || null,
+    retailer_id: candidate.retailer_id ?? retailer?.id ?? null,
     category_key: categoryKey,
     name: String(candidate.name || store?.name || 'Grocery store').slice(0, 180),
     branch_name: String(candidate.branch_name || '').slice(0, 160),
@@ -158,11 +361,11 @@ export async function upsertGroceryBranch(candidate = {}) {
   }
   const id = await insert(
     `INSERT INTO grocery_store_branches
-      (store_id, category_key, name, branch_name, address, latitude, longitude, phone, website, opening_hours,
+      (store_id, retailer_id, category_key, name, branch_name, address, latitude, longitude, phone, website, opening_hours,
        opening_hours_source, business_status, source, source_url, external_id, price_sync_status, metadata, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unavailable', ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unavailable', ?, ?, ?)`,
     [
-      payload.store_id, payload.category_key, payload.name, payload.branch_name, payload.address, payload.latitude, payload.longitude,
+      payload.store_id, payload.retailer_id, payload.category_key, payload.name, payload.branch_name, payload.address, payload.latitude, payload.longitude,
       payload.phone, payload.website, payload.opening_hours, payload.opening_hours_source, payload.business_status, payload.source,
       payload.source_url, payload.external_id, payload.metadata, now, now
     ]
@@ -183,11 +386,13 @@ export async function listGroceryBranches({ categoryKey = '', search = '', limit
     values.push(like, like, like)
   }
   const rows = await query(
-    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key
-     FROM grocery_store_branches b LEFT JOIN grocery_stores s ON s.id = b.store_id
+    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key,
+            r.name AS retailer_name, r.slug AS retailer_slug
+     FROM grocery_store_branches b
+     LEFT JOIN grocery_stores s ON s.id = b.store_id
+     LEFT JOIN grocery_retailers r ON r.id = b.retailer_id
      WHERE ${clauses.join(' AND ')}
-     ORDER BY CASE b.category_key WHEN 'puregold' THEN 1 WHEN 'robinsons_supermarket' THEN 2 WHEN 'sm_supermarket' THEN 3 ELSE 4 END,
-              b.name COLLATE NOCASE LIMIT ?`,
+     ORDER BY COALESCE(r.id, 99), b.name COLLATE NOCASE LIMIT ?`,
     [...values, Math.max(1, Number(limit) || 300)]
   )
   return rows.map(hydrateBranch)
@@ -196,8 +401,11 @@ export async function listGroceryBranches({ categoryKey = '', search = '', limit
 // Simple bounding-box query; callers compute exact Haversine distance/sort.
 export async function listBranchesInBoundingBox({ minLat, maxLat, minLng, maxLng, limit = 400 }) {
   const rows = await query(
-    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key
-     FROM grocery_store_branches b LEFT JOIN grocery_stores s ON s.id = b.store_id
+    `SELECT b.*, s.name AS store_name, s.website AS store_website, s.brand_key AS store_brand_key,
+            r.name AS retailer_name, r.slug AS retailer_slug
+     FROM grocery_store_branches b
+     LEFT JOIN grocery_stores s ON s.id = b.store_id
+     LEFT JOIN grocery_retailers r ON r.id = b.retailer_id
      WHERE b.latitude IS NOT NULL AND b.longitude IS NOT NULL
        AND b.latitude BETWEEN ? AND ? AND b.longitude BETWEEN ? AND ?
      ORDER BY b.id LIMIT ?`,
@@ -390,24 +598,37 @@ function hydrateObservation(row) {
   }
 }
 
+function optionalMinor(value) {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) && number >= 0 ? Math.round(number) : null
+}
+
 export async function createPriceObservation(data = {}) {
   const now = nowISO()
   const id = await insert(
     `INSERT INTO price_observations
-      (product_id, variant_id, store_id, branch_id, establishment_category_key, price_minor, currency, price_per_unit_minor,
-       unit, quantity, observation_timestamp, published_at, retrieved_at, verified_at, verification_status,
-       availability_status, source_key, source_record_id, source_url, is_branch_specific, notes, submitted_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (product_id, variant_id, store_id, branch_id, retailer_id, establishment_category_key, price_minor, currency, price_per_unit_minor,
+       regular_price_minor, promotional_price_minor, member_price_minor, unit, quantity, observation_timestamp, published_at,
+       retrieved_at, verified_at, verification_status, verification_state, availability_status, source_key, source_record_id,
+       source_url, retailer_url, is_branch_specific, pricing_scope, price_location, price_channel, valid_until, cache_expires_at,
+       source_attribution, retention_policy, notes, submitted_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      data.product_id, data.variant_id, data.store_id ?? null, data.branch_id ?? null,
+      data.product_id, data.variant_id, data.store_id ?? null, data.branch_id ?? null, data.retailer_id ?? null,
       data.establishment_category_key || 'other_grocery', Math.max(0, Math.round(Number(data.price_minor) || 0)),
       String(data.currency || 'PHP').toUpperCase().slice(0, 8),
-      data.price_per_unit_minor === null || data.price_per_unit_minor === undefined ? null : Math.max(0, Math.round(Number(data.price_per_unit_minor) || 0)),
+      optionalMinor(data.price_per_unit_minor),
+      optionalMinor(data.regular_price_minor), optionalMinor(data.promotional_price_minor), optionalMinor(data.member_price_minor),
       String(data.unit || 'pc').slice(0, 20), Math.max(0.0001, Number(data.quantity) || 1),
       data.observation_timestamp || now, data.published_at || null, data.retrieved_at || now, data.verified_at || null,
-      data.verification_status || 'unverified', data.availability_status || 'unknown',
+      data.verification_status || 'unverified', String(data.verification_state || '').slice(0, 60), data.availability_status || 'unknown',
       String(data.source_key || 'manual').slice(0, 60), String(data.source_record_id || '').slice(0, 160),
-      String(data.source_url || '').slice(0, 500), data.branch_id && data.is_branch_specific !== false ? 1 : 0,
+      String(data.source_url || '').slice(0, 500), String(data.retailer_url || '').slice(0, 700),
+      data.branch_id && data.is_branch_specific !== false ? 1 : 0,
+      String(data.pricing_scope || 'unknown').slice(0, 40), String(data.price_location || '').slice(0, 240),
+      String(data.price_channel || '').slice(0, 40), data.valid_until || null, data.cache_expires_at || null,
+      String(data.source_attribution || '').slice(0, 500), String(data.retention_policy || 'durable').slice(0, 40),
       String(data.notes || '').slice(0, 1000), String(data.submitted_by || '').slice(0, 120), now
     ]
   )
@@ -439,7 +660,7 @@ export async function findObservationBySourceRecord(sourceKey, sourceRecordId, v
   return rows[0] ? getPriceObservation(rows[0].id) : null
 }
 
-export async function listObservations({ variantIds = [], variantId = null, branchId = null, categoryKey = '', sourceKey = '', limit = 300 } = {}) {
+export async function listObservations({ variantIds = [], variantId = null, branchId = null, retailerId = null, categoryKey = '', sourceKey = '', limit = 300 } = {}) {
   const clauses = ['1 = 1']
   const values = []
   const ids = Array.isArray(variantIds) ? variantIds.map(Number).filter(Number.isFinite) : []
@@ -453,6 +674,10 @@ export async function listObservations({ variantIds = [], variantId = null, bran
   if (branchId !== null && branchId !== undefined) {
     clauses.push('o.branch_id = ?')
     values.push(Number(branchId))
+  }
+  if (retailerId !== null && retailerId !== undefined) {
+    clauses.push('o.retailer_id = ?')
+    values.push(Number(retailerId))
   }
   if (categoryKey) {
     clauses.push('o.establishment_category_key = ?')
@@ -506,16 +731,19 @@ export async function createCommunitySubmission(data = {}) {
   const id = await insert(
     `INSERT INTO community_price_submissions
       (product_name, brand, variant_label, category_slug, barcode, store_id, branch_id, establishment_category_key,
-       price_minor, currency, quantity, unit, observation_date, receipt_image_ref, notes, status, verification_note, submitted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?)`,
+       price_minor, promotional_price_minor, currency, quantity, unit, observation_date, receipt_image_ref, shelf_image_ref,
+       notes, status, verification_note, submitted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?)`,
     [
       String(data.product_name || '').trim().slice(0, 160), String(data.brand || '').trim().slice(0, 120),
       String(data.variant_label || '').trim().slice(0, 120), String(data.category_slug || 'food_groceries').slice(0, 80),
       String(data.barcode || '').trim().slice(0, 80), data.store_id ?? null, data.branch_id ?? null,
       data.establishment_category_key || 'other_grocery', Math.max(0, Math.round(Number(data.price_minor) || 0)),
+      optionalMinor(data.promotional_price_minor),
       String(data.currency || 'PHP').toUpperCase().slice(0, 8), Math.max(0.0001, Number(data.quantity) || 1),
       String(data.unit || 'pc').slice(0, 20), String(data.observation_date || nowISO().slice(0, 10)).slice(0, 10),
-      String(data.receipt_image_ref || '').slice(0, 500), String(data.notes || '').slice(0, 1000), nowISO()
+      String(data.receipt_image_ref || '').slice(0, 500), String(data.shelf_image_ref || '').slice(0, 500),
+      String(data.notes || '').slice(0, 1000), nowISO()
     ]
   )
   return getCommunitySubmission(id)
@@ -549,7 +777,7 @@ export async function listCommunitySubmissions({ status = '', limit = 100 } = {}
 }
 
 export async function updateCommunitySubmission(id, data = {}) {
-  const allowed = ['status', 'verification_note', 'reviewed_at', 'resulting_observation_id']
+  const allowed = ['status', 'verification_note', 'reviewed_at', 'resulting_observation_id', 'evidence_request_note', 'verified_by', 'verified_at']
   const clean = {}
   for (const key of allowed) if (data[key] !== undefined) clean[key] = data[key]
   if (!Object.keys(clean).length) return getCommunitySubmission(id)

@@ -8,9 +8,10 @@ import { CALENDAR_TABLE_NAMES } from './calendarBatch7Schema.js'
 import { EXPERIENCE_BATCH8_TABLE_NAMES } from './experienceBatch8Schema.js'
 import { AI_BATCH9_TABLE_NAMES } from './aiBatch9Schema.js'
 import { SHOPPING_BATCH10_TABLE_NAMES } from './shoppingBatch10Schema.js'
+import { SHOPPING_BATCH11_TABLE_NAMES } from './shoppingBatch11Schema.js'
 
 // SQLite schema. All persistent app data lives in these tables.
-export const SCHEMA_VERSION = 23
+export const SCHEMA_VERSION = 24
 
 export const TABLE_NAMES = [
   'settings',
@@ -50,7 +51,8 @@ export const TABLE_NAMES = [
   ...CALENDAR_TABLE_NAMES,
   ...EXPERIENCE_BATCH8_TABLE_NAMES,
   ...AI_BATCH9_TABLE_NAMES,
-  ...SHOPPING_BATCH10_TABLE_NAMES
+  ...SHOPPING_BATCH10_TABLE_NAMES,
+  ...SHOPPING_BATCH11_TABLE_NAMES
 ]
 
 export const SCHEMA_STATEMENTS = [

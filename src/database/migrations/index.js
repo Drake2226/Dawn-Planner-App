@@ -42,6 +42,13 @@ import {
   SHOPPING_BATCH10_INDEX_STATEMENTS,
   SHOPPING_BATCH10_STATEMENTS
 } from 'src/database/schema/shoppingBatch10Schema'
+import {
+  DEFAULT_PROVIDER_INTEGRATIONS,
+  RETAILER_SEED_ROWS,
+  SHOPPING_BATCH11_ALTERS,
+  SHOPPING_BATCH11_INDEX_STATEMENTS,
+  SHOPPING_BATCH11_STATEMENTS
+} from 'src/database/schema/shoppingBatch11Schema'
 import { REWARD_CATALOG } from 'src/utils/gamification/catalog'
 import { levelFromXp } from 'src/utils/gamification/progression'
 import {
@@ -594,6 +601,81 @@ export const migrations = [
             (slug, name, parent_slug, icon, color, sort_order, is_default, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
           [category.slug, category.name, category.parent_slug, category.icon, category.color, category.sort_order, now, now]
+        )
+      }
+    }
+  },
+  {
+    version: 24,
+    name: 'dawn_grocery_retailers_batch11',
+    statements: [],
+    async run() {
+      for (const statement of SHOPPING_BATCH11_STATEMENTS) await execute(statement)
+      for (const item of SHOPPING_BATCH11_ALTERS) {
+        const info = await query(`PRAGMA table_info("${item.table}")`)
+        if (!info.some(row => row.name === item.column)) {
+          await execute(`ALTER TABLE ${item.table} ADD COLUMN ${item.column} ${item.definition}`)
+        }
+      }
+      for (const statement of SHOPPING_BATCH11_INDEX_STATEMENTS) await execute(statement)
+
+      const now = new Date().toISOString()
+      for (const retailer of RETAILER_SEED_ROWS) {
+        await run(
+          `INSERT OR IGNORE INTO grocery_retailers
+            (name, slug, integration_status, source_provider, source_providers, is_active, supported_price_types,
+             api_available, auth_status, branch_coverage, pricing_scope, verification_status, color, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            retailer.name, retailer.slug, retailer.integrationStatus,
+            retailer.sourceProviders[0] || '', JSON.stringify(retailer.sourceProviders || []),
+            retailer.supported_price_types, retailer.api_available, retailer.auth_status,
+            retailer.branch_coverage, retailer.pricingScope, retailer.verification_status,
+            retailer.color, retailer.notes || '', now, now
+          ]
+        )
+      }
+
+      // Attach legacy stores/branches to the new canonical retailer records
+      // without inventing branches, addresses, or external branch codes.
+      await run(
+        `UPDATE grocery_stores
+         SET retailer_id = (
+           SELECT id FROM grocery_retailers
+           WHERE slug = CASE brand_key
+             WHEN 'puregold' THEN 'puregold'
+             WHEN 'robinsons_supermarket' THEN 'robinsons_supermarket'
+             WHEN 'sm_supermarket' THEN 'sm_supermarket'
+             ELSE 'other_grocery'
+           END
+         )
+         WHERE retailer_id IS NULL`
+      )
+      await run(
+        `UPDATE grocery_store_branches
+         SET retailer_id = COALESCE(
+           (SELECT gs.retailer_id FROM grocery_stores gs WHERE gs.id = grocery_store_branches.store_id),
+           (SELECT id FROM grocery_retailers WHERE slug = CASE category_key
+             WHEN 'puregold' THEN 'puregold'
+             WHEN 'robinsons_supermarket' THEN 'robinsons_supermarket'
+             WHEN 'sm_supermarket' THEN 'sm_supermarket'
+             ELSE 'other_grocery'
+           END)
+         )
+         WHERE retailer_id IS NULL`
+      )
+
+      for (const provider of DEFAULT_PROVIDER_INTEGRATIONS) {
+        await run(
+          `INSERT OR IGNORE INTO provider_integrations
+            (provider_name, provider_type, integration_status, credential_location, monthly_quota, daily_quota,
+             requests_used_month, requests_used_day, usage_month, usage_day, last_successful_sync, last_error, enabled, config_json, created_at, updated_at)
+           VALUES (?, ?, ?, 'server_env', ?, ?, 0, 0, '', '', NULL, '', ?, ?, ?, ?)`,
+          [
+            provider.provider_name, provider.provider_type, provider.integration_status,
+            provider.monthly_quota, provider.daily_quota, provider.enabled,
+            provider.config_json, now, now
+          ]
         )
       }
     }

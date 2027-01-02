@@ -4,6 +4,16 @@ import { PRICE_STATUS_META } from './constants.js'
 
 const DAY_MS = 86400000
 
+// Application freshness policy (not a guarantee about the upstream source).
+// Retailer listings are current for 24 hours by default and then downgrade.
+export const DEFAULT_FRESHNESS_POLICY = {
+  retailerListingMaxDays: 1,
+  recentlyCheckedMaxDays: 14,
+  adminVerifiedMaxDays: 60,
+  historicalMaxDays: 180,
+  userReportMaxDays: 90
+}
+
 function ageInDays(timestamp, now) {
   const observed = new Date(timestamp || '').getTime()
   const current = now instanceof Date ? now.getTime() : new Date(now || Date.now()).getTime()
@@ -11,8 +21,24 @@ function ageInDays(timestamp, now) {
   return Math.max(0, (current - observed) / DAY_MS)
 }
 
+// Requested canonical verification statuses, mapped from the stored legacy
+// status keys so existing databases remain compatible.
+export function canonicalVerificationState(status) {
+  return {
+    live: 'verified_retailer_listing',
+    recently_verified: 'recently_checked',
+    community_verified: 'admin_verified',
+    unverified: 'user_reported',
+    reference_estimate: 'government_reference',
+    historical: 'stale',
+    expired: 'stale',
+    unavailable: 'unavailable'
+  }[String(status || 'unavailable')] || 'unavailable'
+}
+
 // Returns the transparent status key for one observation at `now`.
-export function evaluatePriceStatus(observation = {}, now = new Date()) {
+export function evaluatePriceStatus(observation = {}, now = new Date(), policy = {}) {
+  const rules = { ...DEFAULT_FRESHNESS_POLICY, ...(policy || {}) }
   const explicit = String(observation.verification_status || 'unverified')
   if (explicit === 'unavailable') return 'unavailable'
   if (explicit === 'expired') return 'expired'
@@ -22,20 +48,20 @@ export function evaluatePriceStatus(observation = {}, now = new Date()) {
   if (!Number.isFinite(age)) return 'unverified'
   switch (explicit) {
     case 'live':
-      if (age <= 2) return 'live'
-      if (age <= 14) return 'recently_verified'
-      return age <= 180 ? 'historical' : 'expired'
+      if (age <= rules.retailerListingMaxDays) return 'live'
+      if (age <= rules.recentlyCheckedMaxDays) return 'recently_verified'
+      return age <= rules.historicalMaxDays ? 'historical' : 'expired'
     case 'recently_verified':
-      if (age <= 45) return 'recently_verified'
-      return age <= 180 ? 'historical' : 'expired'
+      if (age <= rules.recentlyCheckedMaxDays + 31) return 'recently_verified'
+      return age <= rules.historicalMaxDays ? 'historical' : 'expired'
     case 'community_verified':
-      if (age <= 60) return 'community_verified'
-      return age <= 180 ? 'historical' : 'expired'
+      if (age <= rules.adminVerifiedMaxDays) return 'community_verified'
+      return age <= rules.historicalMaxDays ? 'historical' : 'expired'
     case 'historical':
-      return age <= 180 ? 'historical' : 'expired'
+      return age <= rules.historicalMaxDays ? 'historical' : 'expired'
     case 'unverified':
     default:
-      return age <= 90 ? 'unverified' : 'expired'
+      return age <= rules.userReportMaxDays ? 'unverified' : 'expired'
   }
 }
 

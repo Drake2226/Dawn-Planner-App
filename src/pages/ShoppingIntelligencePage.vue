@@ -407,27 +407,43 @@
 
         <NearbyStoresPanel v-if="session" :session-id="session.id" @selection-changed="onSelectionChanged" @location-changed="onLocationChanged" />
 
+        <ClayCard v-if="retailers.length" padding="md">
+          <RetailerSelector v-model="selectedRetailers" :retailers="retailers" />
+        </ClayCard>
+
         <ClayCard padding="md">
           <div class="row-between" style="gap: 8px; flex-wrap: wrap; margin-bottom: 7px">
             <div>
               <h2 class="section-title">Grocery product search &amp; comparison</h2>
-              <p class="tiny">Search the catalog. Refresh checks Open Prices for crowdsourced PHP prices.</p>
+              <p class="tiny">Search the catalog. Refresh checks Open Prices for crowdsourced PHP prices; live provider check uses the server gateway when configured.</p>
             </div>
           </div>
           <div class="shopping-search-row">
-            <input v-model.trim="catalogQuery" class="field-input" type="search" placeholder="Search product, e.g. rice, eggs, cooking oil…" aria-label="Search grocery products" @keydown.enter.prevent="loadPriceData()" />
+            <input v-model.trim="catalogQuery" class="field-input" type="search" placeholder="Search product, e.g. rice 5kg, eggs, cooking oil…" aria-label="Search grocery products" @keydown.enter.prevent="loadPriceData()" />
             <button type="button" class="btn btn-primary btn-sm" :disabled="priceLoading" @click="loadPriceData()"><Search :size="14" /> Search</button>
             <button type="button" class="btn btn-soft btn-sm" :disabled="priceRefreshing || !catalogQuery.trim()" @click="refreshAndSearch">
               <LoaderCircle v-if="priceRefreshing" :size="14" class="spin" /><RefreshCw v-else :size="14" /> Refresh prices
             </button>
+            <button type="button" class="btn btn-soft btn-sm" :disabled="liveBusy || !catalogQuery.trim()" @click="checkLivePrices">
+              <LoaderCircle v-if="liveBusy" :size="14" class="spin" /><Store v-else :size="14" /> Check live prices
+            </button>
           </div>
+          <p class="tiny" style="margin-top: 6px; line-height: 1.45">“Check live prices” uses AZ Labs free-tier coverage through the server gateway. Requires gateway config and AZLABS_API_KEY; prices are short-lived and are not stored in local history.</p>
           <p v-if="priceError" class="form-error" role="alert" style="margin-top: 8px"><CircleAlert :size="15" style="flex-shrink: 0; margin-top: 1px" /><span>{{ priceError }}</span></p>
+          <LiveProviderResults
+            v-if="liveBusy || liveResult"
+            style="margin-top: 10px"
+            :result="liveResult"
+            :loading="liveBusy"
+            :query="liveQueryUsed"
+            @report="openCommunityFromLive"
+          />
           <div v-if="priceLoading" class="shopping-loading"><div class="boot-spinner"></div><p class="tiny">Reading catalog and stored observations…</p></div>
           <GroceryPriceComparison
             v-else-if="priceData"
             style="margin-top: 10px"
             :rows="priceData.rows"
-            :branches="priceData.branches"
+            :branches="visibleComparisonBranches"
             :currency="session?.currency || 'PHP'"
             @history="openHistory"
             @add-list="openQuickList"
@@ -680,13 +696,15 @@
                   <div class="grow" style="min-width: 0">
                     <p class="strong" style="font-size: 0.82rem">{{ sub.product_name }}<template v-if="sub.variant_label"> · {{ sub.variant_label }}</template> — {{ money(sub.price_minor, sub.currency) }}</p>
                     <p class="tiny">{{ sub.store_name || sub.branch_name || 'No branch selected' }} · {{ sub.quantity }} {{ sub.unit }} · observed {{ sub.observation_date }} · submitted {{ String(sub.submitted_at || '').slice(0, 10) }}</p>
-                    <p v-if="sub.receipt_image_ref" class="tiny"><Receipt :size="12" /> Receipt/price-tag photo attached (stored locally)</p>
+                    <p v-if="sub.promotional_price_minor" class="tiny">Promotional price: {{ money(sub.promotional_price_minor, sub.currency) }}</p>
+                    <p v-if="sub.receipt_image_ref || sub.shelf_image_ref" class="tiny"><Receipt :size="12" /> Receipt / shelf-label photo attached (stored locally)</p>
                     <p v-if="sub.verification_note" class="tiny">Note: {{ sub.verification_note }}</p>
                   </div>
                   <div class="row-center" style="gap: 6px; flex-wrap: wrap">
                     <span class="badge" :class="sub.status === 'verified' ? 'badge--mint' : sub.status === 'rejected' ? 'badge--peach' : 'badge--butter'">{{ sub.status }}</span>
                     <template v-if="sub.status === 'pending'">
                       <button type="button" class="btn btn-primary btn-sm" :disabled="submissionBusyId === sub.id" @click="reviewSubmission(sub, 'verified')"><Check :size="13" /> Verify</button>
+                      <button type="button" class="btn btn-soft btn-sm" :disabled="submissionBusyId === sub.id" @click="reviewSubmission(sub, 'needs_evidence')">Request evidence</button>
                       <button type="button" class="btn btn-ghost btn-sm" :disabled="submissionBusyId === sub.id" @click="reviewSubmission(sub, 'rejected')">Reject</button>
                     </template>
                   </div>
@@ -771,6 +789,11 @@
             </div>
           </div>
         </ClayCard>
+      </template>
+
+      <!-- GROCERY PROVIDER ADMIN -->
+      <template v-else-if="activeModule === 'groceryAdmin'">
+        <GroceryAdminPanel />
       </template>
     </div>
 
@@ -900,20 +923,30 @@
         <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Package quantity</span><input v-model.trim="communitySheet.package_quantity" class="field-input" type="number" inputmode="decimal" min="0.01" step="any" /></label>
           <label class="field"><span class="field-label">Unit</span><select v-model="communitySheet.unit" class="field-select"><option v-for="unit in UNIT_OPTIONS" :key="unit" :value="unit">{{ unit }}</option></select></label>
-          <label class="field"><span class="field-label">Price observed (₱)</span><input v-model.trim="communitySheet.price" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" /></label>
+          <label class="field"><span class="field-label">Regular price observed (₱)</span><input v-model.trim="communitySheet.price" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" /></label>
         </div>
         <div class="field-row shopping-field-row">
           <label class="field"><span class="field-label">Store branch (optional)</span><select v-model="communitySheet.branch_id" class="field-select"><option value="">Unknown / not branch-specific</option><option v-for="branch in branchOptionsForForms" :key="branch.id" :value="String(branch.id)">{{ branch.name }}{{ branch.branch_name ? ` · ${branch.branch_name}` : '' }}</option></select></label>
+          <label class="field"><span class="field-label">Promotional price (₱, optional)</span><input v-model.trim="communitySheet.promotional_price" class="field-input" type="number" inputmode="decimal" min="0.01" step="0.01" /></label>
           <label class="field"><span class="field-label">Observation date</span><input v-model="communitySheet.observation_date" class="field-input" type="date" /></label>
         </div>
-        <div class="field" style="margin: 0">
-          <span class="field-label">Receipt or price-tag photo (optional)</span>
-          <label class="shopping-upload">
-            <input type="file" accept="image/*" class="shopping-upload__input" @change="onReceiptFile" />
-            <span class="btn btn-soft btn-sm"><Camera :size="14" /> {{ communitySheet.file ? communitySheet.file.name : 'Choose photo' }}</span>
-          </label>
-          <span class="field-hint">Stored on this device only; never uploaded to Dawn AI.</span>
+        <div class="field-row shopping-field-row">
+          <div class="field" style="margin: 0">
+            <span class="field-label">Receipt photo (optional)</span>
+            <label class="shopping-upload">
+              <input type="file" accept="image/*" class="shopping-upload__input" @change="onReceiptFile" />
+              <span class="btn btn-soft btn-sm"><Camera :size="14" /> {{ communitySheet.file ? communitySheet.file.name : 'Choose receipt' }}</span>
+            </label>
+          </div>
+          <div class="field" style="margin: 0">
+            <span class="field-label">Shelf-label photo (optional)</span>
+            <label class="shopping-upload">
+              <input type="file" accept="image/*" class="shopping-upload__input" @change="onShelfFile" />
+              <span class="btn btn-soft btn-sm"><Camera :size="14" /> {{ communitySheet.shelfFile ? communitySheet.shelfFile.name : 'Choose shelf label' }}</span>
+            </label>
+          </div>
         </div>
+        <span class="field-hint" style="padding-left: 0">Photos are stored on this device only; never uploaded to Dawn AI or exposed publicly.</span>
         <label class="field" style="margin: 0"><span class="field-label">Notes (optional)</span><input v-model.trim="communitySheet.notes" class="field-input" type="text" maxlength="240" /></label>
         <p class="tiny" style="line-height: 1.45">Submissions stay pending until verified. Verified prices can trigger alerts; history is preserved.</p>
         <p v-if="communitySheet.error" class="form-error" role="alert" style="margin: 0"><CircleAlert :size="15" style="flex-shrink: 0; margin-top: 1px" /><span>{{ communitySheet.error }}</span></p>
@@ -989,7 +1022,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Sparkles, ShoppingBasket, LayoutDashboard, Search, MapPin, Scale, ListChecks, ShoppingCart as ShoppingCartIcon, History,
   BellRing, Bell, Lightbulb, Plus, RefreshCw, LoaderCircle, CircleAlert, Info, Check, Trash2, ChevronRight, Barcode,
-  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus
+  Pencil, Camera, Receipt, TriangleAlert, Store, Utensils, Copy, BellPlus, ShieldCheck
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
 import ClayCard from 'src/components/ClayCard.vue'
@@ -1001,6 +1034,9 @@ import PriceHistoryChart from 'src/components/shopping/PriceHistoryChart.vue'
 import ShoppingList from 'src/components/shopping/ShoppingList.vue'
 import ShoppingCart from 'src/components/shopping/ShoppingCart.vue'
 import StorePriceStatus from 'src/components/shopping/StorePriceStatus.vue'
+import RetailerSelector from 'src/components/shopping/RetailerSelector.vue'
+import LiveProviderResults from 'src/components/shopping/LiveProviderResults.vue'
+import GroceryAdminPanel from 'src/components/shopping/GroceryAdminPanel.vue'
 import { formatMoney, parseMoney, toMajor } from 'src/utils/money'
 import { todayISO } from 'src/utils/dates'
 import { STRATEGY_META } from 'src/utils/shopping/constants'
@@ -1009,8 +1045,9 @@ import { useAiStore } from 'src/stores/ai'
 import { listCategories, createProductWithVariant, lookupBarcode } from 'src/services/shopping/productService'
 import {
   addManualPrice, getCatalogPriceData, getPriceHistory, listCommunitySubmissions, listProviderStatuses,
-  refreshPrices, reviewCommunitySubmission, submitCommunityPrice
+  listSupportedRetailers, refreshPrices, reviewCommunitySubmission, submitCommunityPrice
 } from 'src/services/shopping/groceryPriceService'
+import { fetchAzLabsComparison } from 'src/services/shopping/groceryProviderService'
 import { getSelectedBranches, listCachedStores } from 'src/services/shopping/groceryStoreService'
 import {
   applySelectedStrategy, createSession, getSession, listSessions, optimizeSession, planFromRequest,
@@ -1048,7 +1085,8 @@ const moduleTabs = [
   { key: 'history', label: 'History', icon: History },
   { key: 'tracker', label: 'Price Tracker', icon: BellRing },
   { key: 'alerts', label: 'Price Alerts', icon: Bell, countKey: 'unreadNotifications' },
-  { key: 'recommendations', label: 'Recommendations', icon: Lightbulb }
+  { key: 'recommendations', label: 'Recommendations', icon: Lightbulb },
+  { key: 'groceryAdmin', label: 'Provider Admin', icon: ShieldCheck }
 ]
 
 const activeModule = ref('dashboard')
@@ -1095,6 +1133,11 @@ const priceLoading = ref(false)
 const priceRefreshing = ref(false)
 const providerResults = ref([])
 const priceError = ref('')
+const retailers = ref([])
+const selectedRetailers = ref([])
+const liveBusy = ref(false)
+const liveResult = ref(null)
+const liveQueryUsed = ref('')
 const cachedBranches = ref([])
 const barcodeInput = ref('')
 const barcodeBusy = ref(false)
@@ -1109,7 +1152,7 @@ const historySheet = reactive({ open: false, loading: false, variant: null, bran
 const quickListSheet = reactive({ open: false, variant: null, listId: '', newName: 'Shopping list', quantity: '1', unit: 'pc', branchId: '' })
 const quickListError = ref('')
 const quickListSaving = ref(false)
-const communitySheet = reactive({ open: false, saving: false, product_name: '', brand: '', variant_label: '', category_slug: 'food_groceries', package_quantity: '1', unit: 'pc', branch_id: '', price: '', observation_date: todayISO(), notes: '', file: null, error: '' })
+const communitySheet = reactive({ open: false, saving: false, product_name: '', brand: '', variant_label: '', category_slug: 'food_groceries', package_quantity: '1', unit: 'pc', branch_id: '', price: '', promotional_price: '', observation_date: todayISO(), notes: '', file: null, shelfFile: null, error: '' })
 const catalogSheet = reactive({ open: false, saving: false, product_name: '', brand: '', category_slug: 'food_groceries', variant_label: '', package_quantity: '1', unit: 'pc', barcode: '', sku: '', specifications: '', error: '' })
 
 const trackerData = ref({ tracked: [], alerts: [], notifications: [] })
@@ -1124,6 +1167,13 @@ const historyData = ref({ entries: [], stats: null })
 const historyLoading = ref(false)
 
 const moduleTabsComputed = computed(() => moduleTabs.map(tab => ({ ...tab, count: tab.countKey ? dashboard.value?.counts?.[tab.countKey] || 0 : 0 })))
+
+const visibleComparisonBranches = computed(() => {
+  const branches = priceData.value?.branches || []
+  if (!selectedRetailers.value.length) return branches
+  const ids = new Set(retailers.value.filter(item => selectedRetailers.value.includes(item.slug)).map(item => Number(item.id)))
+  return branches.filter(branch => ids.has(Number(branch.retailer_id)))
+})
 
 function revealActiveModule(smooth = true) {
   const root = shoppingNavEl.value
@@ -1620,6 +1670,30 @@ async function refreshAndSearch() {
   await loadPriceData({ refresh: true })
 }
 
+async function checkLivePrices() {
+  const query = String(catalogQuery.value || '').trim()
+  if (!query) {
+    priceError.value = 'Enter a product search term first (for example rice 5kg, eggs or cooking oil).'
+    return
+  }
+  if (liveBusy.value) return
+  liveBusy.value = true
+  liveQueryUsed.value = query
+  try {
+    liveResult.value = await fetchAzLabsComparison({ query })
+  } finally {
+    liveBusy.value = false
+  }
+}
+
+async function openCommunityFromLive(match) {
+  const firstOffer = match?.offers?.[0] || null
+  openCommunitySheet()
+  communitySheet.product_name = String(match?.name || firstOffer?.product_name || '').slice(0, 140)
+  communitySheet.variant_label = String(match?.size || firstOffer?.size || '').slice(0, 80)
+  communitySheet.notes = 'Reported after checking a live provider listing. Confirm the price at the store.'
+}
+
 async function runBarcodeLookup() {
   if (!barcodeInput.value.trim() || barcodeBusy.value) return
   barcodeBusy.value = true
@@ -1823,13 +1897,33 @@ function openCommunitySheet() {
   Object.assign(communitySheet, {
     open: true, saving: false, product_name: catalogQuery.value || '', brand: '', variant_label: '',
     category_slug: categorySlug.value || 'food_groceries', package_quantity: '1', unit: 'pc', branch_id: '',
-    price: '', observation_date: todayISO(), notes: '', file: null, error: ''
+    price: '', promotional_price: '', observation_date: todayISO(), notes: '', file: null, shelfFile: null, error: ''
   })
   loadCachedBranches()
 }
 
 function onReceiptFile(event) {
   communitySheet.file = event?.target?.files?.[0] || null
+}
+function onShelfFile(event) {
+  communitySheet.shelfFile = event?.target?.files?.[0] || null
+}
+
+async function storeUploadedImage(file) {
+  if (!file) return ''
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+      reader.onerror = () => reject(new Error('Could not read image'))
+      reader.readAsDataURL(file)
+    })
+    if (!base64) return ''
+    const extension = String(file.name || '').split('.').pop() || 'jpg'
+    return await saveJournalFile({ base64, mimeType: file.type || 'image/jpeg', fileName: file.name, folder: 'shopping', extension })
+  } catch {
+    return ''
+  }
 }
 
 async function saveCommunitySubmission() {
@@ -1838,23 +1932,8 @@ async function saveCommunitySubmission() {
   communitySheet.error = ''
   try {
     if (!communitySheet.product_name.trim()) throw new Error('Product name is required.')
-    let receiptRef = ''
-    if (communitySheet.file) {
-      try {
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
-          reader.onerror = () => reject(new Error('Could not read image'))
-          reader.readAsDataURL(communitySheet.file)
-        })
-        if (base64) {
-          const extension = String(communitySheet.file.name || '').split('.').pop() || 'jpg'
-          receiptRef = await saveJournalFile({ base64, mimeType: communitySheet.file.type || 'image/jpeg', fileName: communitySheet.file.name, folder: 'shopping', extension })
-        }
-      } catch {
-        receiptRef = ''
-      }
-    }
+    const receiptRef = await storeUploadedImage(communitySheet.file)
+    const shelfRef = await storeUploadedImage(communitySheet.shelfFile)
     await submitCommunityPrice({
       product_name: communitySheet.product_name.trim(),
       brand: communitySheet.brand.trim(),
@@ -1864,9 +1943,11 @@ async function saveCommunitySubmission() {
       unit: communitySheet.unit,
       branch_id: communitySheet.branch_id ? Number(communitySheet.branch_id) : null,
       price: communitySheet.price,
+      promotional_price: communitySheet.promotional_price,
       observation_date: communitySheet.observation_date,
       notes: communitySheet.notes.trim(),
-      receipt_image_ref: receiptRef
+      receipt_image_ref: receiptRef,
+      shelf_image_ref: shelfRef
     })
     communitySheet.open = false
     ui.notify('Community price submitted — pending moderation/verification', 'success')
@@ -2068,13 +2149,20 @@ async function reviewSubmission(sub, decision) {
   try {
     const result = await reviewCommunitySubmission(sub.id, {
       decision,
-      note: decision === 'verified' ? 'Verified in Dawn Planner moderation' : 'Rejected in Dawn Planner moderation'
+      note: decision === 'verified'
+        ? 'Verified in Dawn Planner moderation'
+        : decision === 'needs_evidence'
+          ? 'Additional receipt or shelf-label evidence requested'
+          : 'Rejected in Dawn Planner moderation',
+      reviewedBy: 'local-admin'
     })
     await loadTracker()
     await loadDashboard()
     if (decision === 'verified') {
       ui.notify(`Submission verified${result.triggered?.length ? ` · ${result.triggered.length} price alert(s) triggered` : ''}`, 'success')
       if (priceData.value) await loadPriceData()
+    } else if (decision === 'needs_evidence') {
+      ui.notify('Evidence requested — report stays pending', 'info')
     } else {
       ui.notify('Submission rejected — no observation created', 'info')
     }
@@ -2111,6 +2199,7 @@ onMounted(async () => {
   ai.refresh(true).catch(() => {})
   await Promise.all([loadCategories(), initSession()])
   await loadDashboard()
+  try { retailers.value = await listSupportedRetailers() } catch { retailers.value = [] }
   providerStatuses.value = listProviderStatuses()
   if (categorySlug.value) catalogCategory.value = categorySlug.value
   nextTick(() => revealActiveModule(false))

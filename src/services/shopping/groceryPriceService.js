@@ -8,6 +8,7 @@ import { isValidISO, todayISO } from 'src/utils/dates'
 import { normalizeIdentifier } from 'src/utils/shopping/productMatching'
 import { unitPriceMinor } from 'src/utils/shopping/units'
 import {
+  canonicalVerificationState,
   evaluatePriceStatus,
   isSelectablePriceStatus,
   isVerifiedPriceStatus,
@@ -30,6 +31,10 @@ import { evaluatePriceAlertsForVariant } from './trackingService'
 
 function nowISO() {
   return new Date().toISOString()
+}
+
+export async function listSupportedRetailers() {
+  return shoppingRepo.listGroceryRetailers({ activeOnly: true })
 }
 
 export function listProviderStatuses() {
@@ -76,6 +81,7 @@ export function enrichObservation(observation, { now = new Date(), center = null
     effective_status: status,
     effective_status_label: priceStatusLabel(status),
     effective_status_tone: meta.tone,
+    canonical_verification_state: observation.verification_state || canonicalVerificationState(status),
     is_verified: isVerifiedPriceStatus(status),
     is_selectable: isSelectablePriceStatus(status) && status !== 'reference_estimate',
     is_branch_specific: Boolean(Number(observation.is_branch_specific) && observation.branch_id),
@@ -326,11 +332,16 @@ export async function addManualPrice({
     retrieved_at: nowISO(),
     verified_at: null,
     verification_status: 'unverified',
+    verification_state: canonicalVerificationState('unverified'),
     availability_status: ['in_stock', 'out_of_stock', 'unknown'].includes(availability_status) ? availability_status : 'unknown',
     source_key: 'manual',
     source_record_id: `manual:${variant.id}:${branch.id}:${Date.now()}`,
     source_url: '',
+    retailer_id: branch.retailer_id || null,
     is_branch_specific: true,
+    pricing_scope: 'branch',
+    price_location: [branch.name, branch.branch_name].filter(Boolean).join(' · ').slice(0, 240),
+    retention_policy: 'durable',
     notes: String(notes || 'User-observed price (unverified).').slice(0, 1000),
     submitted_by: 'device-user'
   })
@@ -360,6 +371,11 @@ export async function submitCommunityPrice(form = {}) {
   if (!productName) throw new Error('Product name is required.')
   const priceMinor = parsePriceInputToMinor(form.price, form.currency || 'PHP')
   if (priceMinor <= 0) throw new Error('A community price must be greater than zero.')
+  let promotionalMinor = null
+  if (form.promotional_price !== undefined && form.promotional_price !== null && String(form.promotional_price).trim() !== '') {
+    promotionalMinor = parsePriceInputToMinor(form.promotional_price, form.currency || 'PHP')
+    if (promotionalMinor <= 0) throw new Error('A promotional price must be greater than zero.')
+  }
   const date = isValidISO(form.observation_date) ? form.observation_date : todayISO()
   let branchId = form.branch_id ? Number(form.branch_id) : null
   let storeId = form.store_id ? Number(form.store_id) : null
@@ -381,11 +397,13 @@ export async function submitCommunityPrice(form = {}) {
     branch_id: branchId,
     establishment_category_key: categoryKey,
     price_minor: priceMinor,
+    promotional_price_minor: promotionalMinor,
     currency: form.currency || 'PHP',
     quantity: packageQuantity || 1,
     unit: unit || 'pc',
     observation_date: date,
     receipt_image_ref: form.receipt_image_ref || '',
+    shelf_image_ref: form.shelf_image_ref || '',
     notes: form.notes || ''
   })
 }
@@ -397,11 +415,19 @@ export async function listCommunitySubmissions({ status = '', limit = 100 } = {}
 // Moderates a community submission. Only a verified submission creates a
 // community_verified observation and can trigger price alerts. Rejections are
 // preserved with a note.
-export async function reviewCommunitySubmission(id, { decision = 'verified', note = '' } = {}) {
+export async function reviewCommunitySubmission(id, { decision = 'verified', note = '', reviewedBy = 'local-admin' } = {}) {
   const submission = await shoppingRepo.getCommunitySubmission(id)
   if (!submission) throw new Error('Community price submission not found.')
   if (submission.status !== 'pending') throw new Error('This submission has already been reviewed.')
   const reviewedAt = nowISO()
+  if (decision === 'needs_evidence') {
+    const pending = await shoppingRepo.updateCommunitySubmission(id, {
+      verification_note: String(note || 'Additional receipt or shelf-label evidence requested.').slice(0, 500),
+      evidence_request_note: String(note || 'Additional receipt or shelf-label evidence requested.').slice(0, 500),
+      reviewed_at: reviewedAt
+    })
+    return { submission: pending, observation: null, triggered: [] }
+  }
   if (decision !== 'verified') {
     const rejected = await shoppingRepo.updateCommunitySubmission(id, {
       status: 'rejected', verification_note: String(note || '').slice(0, 500), reviewed_at: reviewedAt
@@ -426,27 +452,35 @@ export async function reviewCommunitySubmission(id, { decision = 'verified', not
     variant_id: variant.id,
     store_id: branch?.store_id || submission.store_id || null,
     branch_id: branch?.id || null,
+    retailer_id: branch?.retailer_id || null,
     establishment_category_key: branch?.category_key || submission.establishment_category_key || 'other_grocery',
     price_minor: submission.price_minor,
+    regular_price_minor: null,
+    promotional_price_minor: submission.promotional_price_minor ?? null,
     currency: submission.currency || 'PHP',
     price_per_unit_minor: unitInfo?.unitPriceMinor ?? null,
     unit: parsed.unit,
     quantity: parsed.package_quantity,
-    observation_timestamp: `${submission.observation_date}T12:00:00`,
+    observation_timestamp: `${submission.observation_date}T12:00:00Z`,
     published_at: null,
     retrieved_at: reviewedAt,
     verified_at: reviewedAt,
     verification_status: 'community_verified',
+    verification_state: canonicalVerificationState('community_verified'),
     availability_status: 'unknown',
     source_key: 'community',
     source_record_id: `community:${submission.id}`,
     source_url: '',
     is_branch_specific: Boolean(branch),
+    pricing_scope: branch ? 'branch' : 'unknown',
+    price_location: branch ? [branch.name, branch.branch_name].filter(Boolean).join(' · ').slice(0, 240) : '',
+    retention_policy: 'durable',
     notes: `${submission.notes ? `${submission.notes} · ` : ''}${note ? `Verification note: ${note}` : 'Community observation verified.'}`.slice(0, 1000),
-    submitted_by: 'community'
+    submitted_by: String(reviewedBy || 'local-admin').slice(0, 120)
   })
   await shoppingRepo.updateCommunitySubmission(id, {
-    status: 'verified', verification_note: String(note || '').slice(0, 500), reviewed_at: reviewedAt, resulting_observation_id: observation.id
+    status: 'verified', verification_note: String(note || '').slice(0, 500), reviewed_at: reviewedAt,
+    resulting_observation_id: observation.id, verified_by: String(reviewedBy || 'local-admin').slice(0, 120), verified_at: reviewedAt
   })
   if (branch) await shoppingRepo.updateBranchPriceSync(branch.id, 'community_only', reviewedAt).catch(() => {})
   const triggered = await evaluatePriceAlertsForVariant(variant.id, observation).catch(() => [])
