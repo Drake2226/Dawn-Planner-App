@@ -28,9 +28,9 @@
 
       <!-- Main app -->
       <template v-else-if="ui.dbReady">
-        <router-view v-slot="{ Component }">
-          <transition name="page" mode="out-in">
-            <component :is="Component" />
+        <router-view v-slot="{ Component, route: viewRoute }">
+          <transition :name="pageTransitionName" mode="out-in">
+            <component :is="Component" :key="viewRoute.path" />
           </transition>
         </router-view>
 
@@ -82,6 +82,27 @@ const ui = useUiStore()
 const settings = useSettingsStore()
 const gamification = useGamificationStore()
 const retrying = ref(false)
+const pageTransitionName = ref('page')
+const journalPillOrder = ['/journal', '/journal/entries', '/journal/year-in-pixels', '/journal/mood-correlation']
+
+function journalPillIndex(path) {
+  const normalized = String(path || '').replace(/\/+$/, '') || '/'
+  return journalPillOrder.indexOf(normalized)
+}
+
+watch(
+  () => route.path,
+  (to, from) => {
+    const toIndex = journalPillIndex(to)
+    const fromIndex = journalPillIndex(from)
+    if (toIndex !== -1 && fromIndex !== -1 && toIndex !== fromIndex) {
+      pageTransitionName.value = toIndex > fromIndex ? 'journal-next' : 'journal-prev'
+    } else {
+      pageTransitionName.value = 'page'
+    }
+  },
+  { flush: 'sync' }
+)
 
 // Apply saved rewards (accent colors etc.) as soon as the database is ready,
 // then run optional automatic streak protection for configured streaks.

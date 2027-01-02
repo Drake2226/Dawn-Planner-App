@@ -8,6 +8,8 @@
       </template>
     </PageHeader>
 
+    <JournalNav />
+
     <div class="stack">
       <!-- Mood today -->
       <ClayCard tone="butter" padding="md" class="mood-hero">
@@ -392,6 +394,7 @@ import {
   EllipsisVertical, LoaderCircle, SearchX, SmilePlus, Pencil, Trash2
 } from 'lucide-vue-next'
 import PageHeader from 'src/components/PageHeader.vue'
+import JournalNav from 'src/components/JournalNav.vue'
 import ClayCard from 'src/components/ClayCard.vue'
 import ClaySheet from 'src/components/ClaySheet.vue'
 import EmptyState from 'src/components/EmptyState.vue'

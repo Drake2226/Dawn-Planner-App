@@ -1869,6 +1869,35 @@ body.body--dark .boot-logo {
   transform: translateY(-4px);
 }
 
+/* ---------- Journal pill directional transition ---------- */
+
+.journal-next-enter-active,
+.journal-next-leave-active,
+.journal-prev-enter-active,
+.journal-prev-leave-active {
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.journal-next-enter-from {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+.journal-next-leave-to {
+  opacity: 0;
+  transform: translateX(-18px);
+}
+
+.journal-prev-enter-from {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.journal-prev-leave-to {
+  opacity: 0;
+  transform: translateX(18px);
+}
+
 /* ---------- Swatches, charts, misc ---------- */
 
 .swatch-row {
