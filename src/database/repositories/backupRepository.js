@@ -38,6 +38,18 @@ export async function exportTableRows(table) {
   return query(`SELECT * FROM "${table}"`)
 }
 
+// Files live outside SQLite, so collect their refs before the rows are cleared.
+export async function exportStoredFileRefs() {
+  const existing = await getExistingTableNames()
+  const journal = existing.has('journal_attachments')
+    ? await query('SELECT file_path, thumb_path FROM journal_attachments')
+    : []
+  const receipts = existing.has('receipts')
+    ? await query("SELECT file_ref FROM receipts WHERE file_ref IS NOT NULL AND file_ref <> ''")
+    : []
+  return { journal, receipts }
+}
+
 export async function getTableColumns(table) {
   const rows = await query(`PRAGMA table_info("${assertKnownTable(table)}")`)
   return rows.map(row => row.name)
