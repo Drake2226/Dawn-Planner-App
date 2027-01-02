@@ -4,8 +4,8 @@
       class="brand-mark__img"
       :src="logoUrl"
       alt=""
-      width="1299"
-      height="1211"
+      width="512"
+      height="512"
       decoding="async"
       draggable="false"
     />
@@ -19,7 +19,7 @@ const props = defineProps({
   size: { type: Number, default: 64 }
 })
 
-const logoUrl = `${import.meta.env.BASE_URL}assets/Dawn_Planner_logo_no_background.png`
+const logoUrl = `${import.meta.env.BASE_URL}assets/Dawn_Logo.png`
 
 const markStyle = computed(() => ({
   width: `${props.size}px`,

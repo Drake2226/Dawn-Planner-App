@@ -15,7 +15,7 @@
     </button>
 
     <div class="lock-content" :class="{ shake: step === 'passcode' && shake, 'lock-content--method': step === 'method' }">
-      <BrandMark :size="128" />
+      <BrandMark :size="92" />
 
       <p v-if="ui.lockStartedAt" class="lock-countdown" :class="{ 'lock-countdown--expired': remaining <= 0 }" style="margin: 10px 0 0; font-size: 0.85rem; font-weight: 700; opacity: 0.85">
         {{ remaining > 0 ? `Time to unlock: ${remaining}s` : 'Session expired — unlocking takes you to the Dashboard.' }}
@@ -64,8 +64,7 @@
       </template>
 
       <template v-else-if="step === 'passcode'">
-        <p class="eyebrow">Passcode required</p>
-        <h1 class="boot-title" style="margin-top: 4px">Enter your passcode</h1>
+        <h1 class="boot-title" style="margin-top: 12px">Enter your passcode</h1>
         <p class="tiny" style="margin-top: 6px">Use the app passcode you set in Settings.</p>
 
         <div class="lock-dots" aria-label="Passcode entry" role="status">

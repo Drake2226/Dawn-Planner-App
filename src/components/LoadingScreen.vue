@@ -9,7 +9,7 @@
     <div class="load-content">
       <div class="load-mark">
         <span class="load-aura" aria-hidden="true"></span>
-        <BrandMark :size="156" />
+        <BrandMark :size="104" />
       </div>
 
       <p class="eyebrow load-eyebrow">Private · Local · Yours</p>
@@ -126,8 +126,8 @@ onMounted(() => {
 
 .load-aura {
   position: absolute;
-  inset: -14px;
-  border-radius: 48px;
+  inset: -12px;
+  border-radius: 36px;
   border: 2px solid var(--clay-soft);
   opacity: 0;
   animation: load-aura 2.4s ease-out 0.35s infinite;

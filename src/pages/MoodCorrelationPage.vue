@@ -1,8 +1,10 @@
 <template>
-  <q-page class="page page--with-fab">
-    <PageHeader title="Mood Correlation" subtitle="Gentle patterns from your own records — never a diagnosis." />
+  <component :is="embedded ? 'div' : 'q-page'" :class="embedded ? '' : 'page page--with-fab'">
+    <template v-if="!embedded">
+      <PageHeader title="Mood Correlation" subtitle="Gentle patterns from your own records — never a diagnosis." />
 
-    <JournalNav />
+      <JournalNav />
+    </template>
 
     <div class="stack">
       <!-- Range filter -->
@@ -275,7 +277,7 @@
         </ClayCard>
       </template>
     </div>
-  </q-page>
+  </component>
 </template>
 
 <script setup>
@@ -292,6 +294,10 @@ import EmptyState from 'src/components/EmptyState.vue'
 import { useUiStore } from 'src/stores/ui'
 import { getCorrelationAnalysis, MIN_GROUP_SAMPLE, MIN_WEEKDAY_SAMPLE } from 'src/services/MoodAnalyticsService'
 import { addDays, todayISO } from 'src/utils/dates'
+
+defineProps({
+  embedded: { type: Boolean, default: false }
+})
 
 const ui = useUiStore()
 const today = todayISO()

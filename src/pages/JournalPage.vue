@@ -1,14 +1,16 @@
 <template>
-  <q-page class="page page--with-fab">
-    <PageHeader title="Journal & Mood" subtitle="A private space for your thoughts.">
-      <template #actions>
-        <button type="button" class="icon-btn icon-btn--primary" aria-label="New journal entry" @click="openNewEntry()">
-          <Plus :size="21" />
-        </button>
-      </template>
-    </PageHeader>
+  <component :is="embedded ? 'div' : 'q-page'" :class="embedded ? '' : 'page page--with-fab'">
+    <template v-if="!embedded">
+      <PageHeader title="Journal & Mood" subtitle="A private space for your thoughts.">
+        <template #actions>
+          <button type="button" class="icon-btn icon-btn--primary" aria-label="New journal entry" @click="openNewEntry()">
+            <Plus :size="21" />
+          </button>
+        </template>
+      </PageHeader>
 
-    <JournalNav />
+      <JournalNav />
+    </template>
 
     <div class="stack">
       <!-- Mood today -->
@@ -383,11 +385,11 @@
         </button>
       </template>
     </ClaySheet>
-  </q-page>
+  </component>
 </template>
 
 <script setup>
-import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, inject, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   Plus, History, Lightbulb, NotebookPen, ChevronLeft, ChevronRight, Search, X, Star, CalendarDays,
@@ -414,10 +416,15 @@ import {
 import { deleteJournalEntryById, removeMood, toggleJournalFavorite, JOURNAL_ENTRY_TYPE_LABELS } from 'src/services/JournalService'
 import { useMoodStore } from 'src/services/MoodSettingsService'
 
+defineProps({
+  embedded: { type: Boolean, default: false }
+})
+
 const ui = useUiStore()
 const settings = useSettingsStore()
 const moodStore = useMoodStore()
 const route = useRoute()
+const journalTabs = inject('journalTabs', null)
 const { date } = useFormat()
 
 const today = ref(todayISO())
@@ -803,13 +810,13 @@ watch(calendarMonth, () => {
   loadCalendar()
 })
 
-async function applyRouteQuery() {
-  const queryDate = String(route.query.date || '')
+async function applyEntryIntent(intent) {
+  const queryDate = String(intent?.date || '')
   if (queryDate) {
     dateFilter.value = queryDate
     calendarMonth.value = monthKey(queryDate)
   }
-  const queryEntry = Number(route.query.entry)
+  const queryEntry = Number(intent?.entry)
   if (queryEntry) {
     try {
       const entry = await getJournalEntry(queryEntry)
@@ -817,20 +824,38 @@ async function applyRouteQuery() {
     } catch {
       // Ignore a stale link.
     }
-  } else if (route.query.new && queryDate) {
+  } else if (intent?.new && queryDate) {
     openNewEntry(queryDate)
   }
 }
+
+async function applyRouteQuery() {
+  await applyEntryIntent({
+    entry: route.query.entry,
+    date: route.query.date,
+    new: route.query.new ? '1' : ''
+  })
+}
+
+watch(
+  () => journalTabs?.entryIntent?.value,
+  intent => {
+    if (intent) applyEntryIntent(intent)
+  },
+  { immediate: true }
+)
 
 onMounted(async () => {
   today.value = todayISO()
   loadCategories()
   moodStore.load()
   refreshAll()
-  await applyRouteQuery()
+  if (!journalTabs) await applyRouteQuery()
 })
 
 watch(() => ui.tick, refreshAll)
+
+defineExpose({ openNewEntry })
 
 onBeforeUnmount(() => {
   clearTimeout(searchTimer)

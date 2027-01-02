@@ -1,14 +1,16 @@
 <template>
-  <q-page class="page page--with-fab">
-    <PageHeader title="Year in Pixels" subtitle="A year of feelings, one square at a time.">
-      <template #actions>
-        <button type="button" class="icon-btn" aria-label="Customize mood colors and labels" @click="openCustomize">
-          <Palette :size="20" />
-        </button>
-      </template>
-    </PageHeader>
+  <component :is="embedded ? 'div' : 'q-page'" :class="embedded ? '' : 'page page--with-fab'">
+    <template v-if="!embedded">
+      <PageHeader title="Year in Pixels" subtitle="A year of feelings, one square at a time.">
+        <template #actions>
+          <button type="button" class="icon-btn" aria-label="Customize mood colors and labels" @click="openCustomize">
+            <Palette :size="20" />
+          </button>
+        </template>
+      </PageHeader>
 
-    <JournalNav />
+      <JournalNav />
+    </template>
 
     <div class="stack">
       <!-- Year controls -->
@@ -313,11 +315,11 @@
         </button>
       </template>
     </ClaySheet>
-  </q-page>
+  </component>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, inject, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Palette, ChevronLeft, ChevronRight, CalendarDays, CalendarCheck, CalendarX, CalendarRange, Smile,
@@ -339,7 +341,12 @@ import { WEEKDAYS_SHORT } from 'src/utils/constants'
 import { formatLongDate, todayISO } from 'src/utils/dates'
 import { richExcerpt } from 'src/utils/html'
 
+defineProps({
+  embedded: { type: Boolean, default: false }
+})
+
 const router = useRouter()
+const journalTabs = inject('journalTabs', null)
 const settings = useSettingsStore()
 const ui = useUiStore()
 const moodStore = useMoodStore()
@@ -502,6 +509,10 @@ async function onMoodSaved() {
 
 function openEntry(entryId, date) {
   detailOpen.value = false
+  if (journalTabs?.selectTab) {
+    journalTabs.selectTab('entries', { entry: entryId, date })
+    return
+  }
   router.push({ path: '/journal/entries', query: { entry: entryId, date } })
 }
 
@@ -509,6 +520,10 @@ function createEntryForDetail() {
   if (!detail.value) return
   const date = detail.value.date
   detailOpen.value = false
+  if (journalTabs?.selectTab) {
+    journalTabs.selectTab('entries', { date, new: '1' })
+    return
+  }
   router.push({ path: '/journal/entries', query: { date, new: '1' } })
 }
 
@@ -524,6 +539,8 @@ function syncDraftFromStore() {
     is_custom: mood.is_custom
   }))
 }
+
+defineExpose({ openCustomize })
 
 async function openCustomize() {
   await moodStore.load()
