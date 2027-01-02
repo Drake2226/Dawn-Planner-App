@@ -225,21 +225,21 @@
               </span>
               <div class="grow">
                 <p class="wellness-title">Sleep</p>
-                <p class="wellness-sub">
-                  {{ day.sleep ? `${day.sleep.bedtime} → ${day.sleep.wake_time}` : 'No sleep logged yet' }}
-                </p>
+                <p class="wellness-sub">{{ sleepSummaryLabel }}</p>
               </div>
-              <button type="button" class="btn btn-soft btn-sm" @click="openSleepSheet">
-                {{ day.sleep ? 'Edit' : 'Log' }}
+              <button type="button" class="btn btn-soft btn-sm" @click="openSleepSheet()">
+                {{ day.sleep ? 'Add' : 'Log' }}
               </button>
             </div>
 
             <div v-if="day.sleep" class="sleep-summary">
               <div>
                 <p class="sleep-number">{{ formatDuration(day.sleep.duration_minutes) }}</p>
-                <p class="tiny">of a {{ day.sleepGoal }}h goal</p>
+                <p class="tiny">
+                  of a {{ day.sleepGoal }}h goal{{ day.sleep.entries.length > 1 ? ` · ${day.sleep.entries.length} entries` : '' }}
+                </p>
               </div>
-              <div class="quality-stars" :aria-label="`Sleep quality ${day.sleep.quality} of 5`">
+              <div class="quality-stars" :aria-label="`Average sleep quality ${day.sleep.quality} of 5`">
                 <Star
                   v-for="index in 5"
                   :key="index"
@@ -248,8 +248,38 @@
                 />
               </div>
             </div>
+            <ul v-if="day.sleep?.entries?.length" class="sleep-entries">
+              <li v-for="entry in day.sleep.entries" :key="entry.id" class="sleep-entry">
+                <div class="grow">
+                  <p class="strong" style="font-size: 0.86rem">
+                    {{ entry.bedtime }} → {{ entry.wake_time }}
+                    <span class="tiny">· {{ formatDuration(entry.duration_minutes) }}</span>
+                  </p>
+                  <div class="quality-stars" :aria-label="`Sleep quality ${entry.quality} of 5`">
+                    <Star
+                      v-for="index in 5"
+                      :key="index"
+                      :size="12"
+                      :fill="index <= Number(entry.quality) ? 'currentColor' : 'none'"
+                    />
+                  </div>
+                  <p v-if="entry.note" class="tiny" style="margin-top: 3px">{{ entry.note }}</p>
+                </div>
+                <div class="sleep-entry-actions">
+                  <button type="button" class="btn btn-soft btn-sm" @click="openSleepSheet(entry)">Edit</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    :aria-label="`Delete sleep ${entry.bedtime} to ${entry.wake_time}`"
+                    @click="removeSleepEntry(entry.id)"
+                  >
+                    <Trash2 :size="14" />
+                  </button>
+                </div>
+              </li>
+            </ul>
             <p v-else class="tiny" style="margin-top: 10px">
-              A regular bedtime and wake time helps your body find its rhythm.
+              A regular bedtime and wake time helps your body find its rhythm. You can log naps as extra entries.
             </p>
           </ClayCard>
 
@@ -499,7 +529,7 @@
     </div>
 
     <!-- Sleep sheet -->
-    <ClaySheet v-model="sleepOpen" title="Log sleep" :subtitle="formatLongDate(selectedDate)">
+    <ClaySheet v-model="sleepOpen" :title="sleepForm.id ? 'Edit sleep' : 'Log sleep'" :subtitle="formatLongDate(selectedDate)">
       <form id="sleep-form" novalidate @submit.prevent="saveSleep">
         <div class="field-row">
           <label class="field">
@@ -733,7 +763,7 @@ import {
 import { formatStepsKm } from 'src/utils/steps'
 import { addDays, diffDays, monthKey, todayISO } from 'src/utils/dates'
 import {
-  getWellnessDay, addWaterCup, removeLastWaterCup, saveSteps, clearSteps, saveSleepLog, logMeditation,
+  getWellnessDay, addWaterCup, removeLastWaterCup, saveSteps, clearSteps, saveSleepLog, deleteSleepLog, logMeditation,
   logBreathingSession, getWellnessTrend, getWellnessGoals, saveWellnessGoals
 } from 'src/services/WellnessService'
 import {
@@ -777,14 +807,15 @@ const day = ref({
   breathingGoal: 1,
   stepsGoal: 8000,
   log: null,
-  sleep: null
+  sleep: null,
+  sleepLogs: []
 })
 const trend = ref(null)
 const wellnessDashboard = ref(null)
 const wellnessGoals = ref({ water_goal: 8, sleep_goal: 8, meditation_goal: 10, breathing_goal: 1, steps_goal: 8000 })
 
 const sleepOpen = ref(false)
-const sleepForm = reactive({ bedtime: '22:30', wake_time: '06:30', quality: 3, note: '' })
+const sleepForm = reactive({ id: null, bedtime: '22:30', wake_time: '06:30', quality: 3, note: '' })
 
 const stepsOpen = ref(false)
 const stepsForm = reactive({ steps: 0 })
@@ -864,6 +895,13 @@ const scoreMessage = computed(() => {
 const sleepHoursLabel = computed(() => {
   if (!day.value.sleep) return '—'
   return formatDuration(day.value.sleep.duration_minutes)
+})
+
+const sleepSummaryLabel = computed(() => {
+  const entries = day.value.sleep?.entries || []
+  if (!entries.length) return 'No sleep logged yet'
+  if (entries.length === 1) return `${entries[0].bedtime} → ${entries[0].wake_time}`
+  return `${entries.length} entries · ${formatDuration(day.value.sleep.duration_minutes)} total`
 })
 
 const avgSleepLabel = computed(() => {
@@ -985,13 +1023,13 @@ const recentSymptoms = computed(() => {
     }))
 })
 
-function openSleepSheet() {
-  const sleep = day.value.sleep
+function openSleepSheet(entry = null) {
   Object.assign(sleepForm, {
-    bedtime: sleep?.bedtime || '22:30',
-    wake_time: sleep?.wake_time || '06:30',
-    quality: Number(sleep?.quality) || 3,
-    note: sleep?.note || ''
+    id: entry?.id ?? null,
+    bedtime: entry?.bedtime || '22:30',
+    wake_time: entry?.wake_time || '06:30',
+    quality: Number(entry?.quality) || 3,
+    note: entry?.note || ''
   })
   sleepOpen.value = true
 }
@@ -1126,11 +1164,21 @@ async function saveSleep() {
   try {
     await saveSleepLog(selectedDate.value, sleepForm)
     sleepOpen.value = false
+    sleepForm.id = null
     await load()
   } catch (err) {
     ui.notify(err?.message || 'Could not save sleep.', 'error')
   } finally {
     saving.value = false
+  }
+}
+
+async function removeSleepEntry(id) {
+  try {
+    await deleteSleepLog(id)
+    await load()
+  } catch (err) {
+    ui.notify(err?.message || 'Could not remove sleep.', 'error')
   }
 }
 
@@ -1568,6 +1616,31 @@ watch(isFemale, value => {
   display: flex;
   gap: 3px;
   color: #E9CE7A;
+}
+
+.sleep-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sleep-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.sleep-entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .wellness-grid {

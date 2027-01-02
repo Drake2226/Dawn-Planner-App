@@ -685,7 +685,9 @@ async function loadSleepOverview() {
     metrics: [{
       label: 'Last sleep',
       value: minutes ? fmtDuration(minutes * 60) : 'Not logged',
-      hint: day.sleep?.bedtime ? `${day.sleep.bedtime} – ${day.sleep.wake_time || ''}` : `goal ${day.sleepGoal}h`,
+      hint: (day.sleep?.entries?.length || 0) > 1
+        ? `${day.sleep.entries.length} entries`
+        : day.sleep?.bedtime ? `${day.sleep.bedtime} – ${day.sleep.wake_time || ''}` : `goal ${day.sleepGoal}h`,
       tone: 'lavender'
     }],
     progress: [{ label: 'Sleep goal', percent: percent(minutes, goalMinutes) }]

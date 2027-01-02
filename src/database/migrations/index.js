@@ -1,5 +1,11 @@
 import { execute, query, run, setForeignKeys, transaction } from 'src/database/connection'
-import { INDEX_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from 'src/database/schema/schema'
+import {
+  INDEX_STATEMENTS,
+  SCHEMA_STATEMENTS,
+  SCHEMA_VERSION,
+  SLEEP_LOGS_V25_REBUILD,
+  SLEEP_LOGS_V25_TABLE
+} from 'src/database/schema/schema'
 import {
   BUDGET_INDEX_STATEMENTS,
   BUDGET_SCHEMA_STATEMENTS,
@@ -678,6 +684,17 @@ export const migrations = [
           ]
         )
       }
+    }
+  },
+  {
+    version: 25,
+    name: 'sleep_multiple_entries',
+    statements: [
+      'DROP TABLE IF EXISTS sleep_logs_v25',
+      SLEEP_LOGS_V25_TABLE
+    ],
+    async run() {
+      await swapRebuiltTable(SLEEP_LOGS_V25_REBUILD)
     }
   }
 ]

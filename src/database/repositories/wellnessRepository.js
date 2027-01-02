@@ -87,45 +87,46 @@ export async function getStepLogsInRange(startDate, endDate) {
   )
 }
 
-export async function getSleepLog(date) {
-  const rows = await query('SELECT * FROM sleep_logs WHERE log_date = ?', [date])
+export async function getSleepLogs(date) {
+  return query('SELECT * FROM sleep_logs WHERE log_date = ? ORDER BY id ASC', [date])
+}
+
+export async function getSleepLogById(id) {
+  const rows = await query('SELECT * FROM sleep_logs WHERE id = ?', [id])
   return rows[0] || null
 }
 
-export async function upsertSleepLog(date, data) {
+export async function insertSleepLog(date, data) {
   const now = nowISO()
-  await run(
+  const id = await insert(
     `INSERT INTO sleep_logs (log_date, bedtime, wake_time, duration_minutes, quality, note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(log_date) DO UPDATE SET
-       bedtime = excluded.bedtime, wake_time = excluded.wake_time, duration_minutes = excluded.duration_minutes,
-       quality = excluded.quality, note = excluded.note, updated_at = excluded.updated_at`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       date, data.bedtime ?? null, data.wake_time ?? null, Math.max(0, Number(data.duration_minutes) || 0),
       Math.min(5, Math.max(1, Number(data.quality) || 3)), data.note ?? '', now, now
     ]
   )
-  return getSleepLog(date)
+  return getSleepLogById(id)
 }
 
-export async function updateSleepLog(date, data) {
+export async function updateSleepLog(id, data) {
   const keys = SLEEP_COLUMNS.filter(key => data[key] !== undefined)
-  if (!keys.length) return getSleepLog(date)
+  if (!keys.length) return getSleepLogById(id)
   const values = keys.map(key => data[key])
   const sets = keys.map(key => `${key} = ?`)
   sets.push('updated_at = ?')
-  values.push(nowISO(), date)
-  await run(`UPDATE sleep_logs SET ${sets.join(', ')} WHERE log_date = ?`, values)
-  return getSleepLog(date)
+  values.push(nowISO(), id)
+  await run(`UPDATE sleep_logs SET ${sets.join(', ')} WHERE id = ?`, values)
+  return getSleepLogById(id)
 }
 
-export async function deleteSleepLog(date) {
-  await run('DELETE FROM sleep_logs WHERE log_date = ?', [date])
+export async function deleteSleepLog(id) {
+  await run('DELETE FROM sleep_logs WHERE id = ?', [id])
 }
 
 export async function getSleepLogsInRange(startDate, endDate) {
   return query(
-    'SELECT * FROM sleep_logs WHERE log_date >= ? AND log_date <= ? ORDER BY log_date ASC',
+    'SELECT * FROM sleep_logs WHERE log_date >= ? AND log_date <= ? ORDER BY log_date ASC, id ASC',
     [startDate, endDate]
   )
 }

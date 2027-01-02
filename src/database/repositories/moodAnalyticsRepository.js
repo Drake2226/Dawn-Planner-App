@@ -13,8 +13,9 @@ export async function dailyHabitCompletions(startDate, endDate) {
 
 export async function dailySleep(startDate, endDate) {
   return query(
-    `SELECT log_date, duration_minutes, quality FROM sleep_logs
-     WHERE log_date >= ? AND log_date <= ? AND duration_minutes > 0`,
+    `SELECT log_date, SUM(duration_minutes) AS duration_minutes, AVG(quality) AS quality FROM sleep_logs
+     WHERE log_date >= ? AND log_date <= ?
+     GROUP BY log_date HAVING SUM(duration_minutes) > 0`,
     [startDate, endDate]
   )
 }

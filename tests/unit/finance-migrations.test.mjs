@@ -5,6 +5,8 @@ import {
   INDEX_STATEMENTS,
   SCHEMA_STATEMENTS,
   SCHEMA_VERSION,
+  SLEEP_LOGS_V25_REBUILD,
+  SLEEP_LOGS_V25_TABLE,
   TABLE_NAMES
 } from '../../src/database/schema/schema.js'
 import {
@@ -1292,6 +1294,18 @@ test('migrations 6-21 preserve legacy data and add the complete finance, journal
     }
     db.run('PRAGMA user_version = 24')
 
+    // Migration 25 (mirrors src/database/migrations/index.js).
+    db.run('DROP TABLE IF EXISTS sleep_logs_v25')
+    db.run(SLEEP_LOGS_V25_TABLE)
+    swapRebuiltTable(db, SLEEP_LOGS_V25_REBUILD)
+    db.run('PRAGMA user_version = 25')
+    db.run(
+      `INSERT INTO sleep_logs (log_date, bedtime, wake_time, duration_minutes, quality, note, created_at, updated_at)
+       VALUES ('2025-01-20', '22:30', '06:30', 480, 4, '', ?, ?), ('2025-01-20', '13:00', '14:00', 60, 3, 'Nap', ?, ?)`,
+      [NOW, NOW, NOW, NOW]
+    )
+    assert.equal(Number(scalar(db, "SELECT COUNT(*) AS total FROM sleep_logs WHERE log_date = '2025-01-20'")), 2)
+
     for (const table of SHOPPING_BATCH10_TABLE_NAMES) {
       assert.ok(TABLE_NAMES.includes(table), `${table} should be in backup TABLE_NAMES`)
     }
@@ -1363,7 +1377,7 @@ test('migrations 6-21 preserve legacy data and add the complete finance, journal
       [NOW]
     )
 
-    assert.equal(SCHEMA_VERSION, 24)
+    assert.equal(SCHEMA_VERSION, 25)
     assert.equal(Number(scalar(db, 'PRAGMA user_version')), SCHEMA_VERSION)
 
     // Migration 24: canonical 12 retailers, provider metadata, mapping and sync logs.

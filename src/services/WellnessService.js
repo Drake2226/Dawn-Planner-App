@@ -67,12 +67,13 @@ export async function getWellnessDay(date = todayISO()) {
   if (!isValidISO(date)) throw new Error('Invalid wellness date.')
   const goals = await getWellnessGoals()
   const log = await wellnessRepo.ensureWellnessLog(date, goals)
-  const [waterLogs, stepLog, sleep] = await Promise.all([
+  const [waterLogs, stepLog, sleepLogs] = await Promise.all([
     wellnessRepo.getWaterLogsForDate(date),
     wellnessRepo.getStepLog(date),
-    wellnessRepo.getSleepLog(date)
+    wellnessRepo.getSleepLogs(date)
   ])
   const steps = Number(stepLog?.steps) || 0
+  const sleep = combineSleepEntries(date, sleepLogs)
   return {
     date,
     log,
@@ -86,7 +87,27 @@ export async function getWellnessDay(date = todayISO()) {
     meditationGoal: Number(log.meditation_goal) || goals.meditation_goal,
     breathingGoal: Number(log.breathing_goal) || goals.breathing_goal,
     stepsGoal: Number(log.steps_goal) || goals.steps_goal,
-    sleep
+    sleep,
+    sleepLogs
+  }
+}
+
+// Multiple sleep entries on the same day (night sleep plus naps) combine into
+// one daily summary: durations add up and quality is averaged.
+function combineSleepEntries(date, entries = []) {
+  if (!entries.length) return null
+  const duration = entries.reduce((total, entry) => total + (Number(entry.duration_minutes) || 0), 0)
+  const quality = entries.reduce((total, entry) => total + (Number(entry.quality) || 0), 0) / entries.length
+  return {
+    id: null,
+    log_date: date,
+    bedtime: entries[0].bedtime,
+    wake_time: entries[entries.length - 1].wake_time,
+    duration_minutes: duration,
+    quality: Math.round(quality * 10) / 10,
+    note: '',
+    entries,
+    entryCount: entries.length
   }
 }
 
@@ -185,16 +206,28 @@ export async function saveSleepLog(date, form) {
   const duration = sleepDurationMinutes(bedtime, wakeTime)
   if (duration <= 0 || duration > 24 * 60) throw new Error('Sleep duration must be between 1 minute and 24 hours.')
   const quality = Math.round(clamp(Number(form.quality) || 3, 1, 5))
-  const saved = await wellnessRepo.upsertSleepLog(date, {
+  const data = {
     bedtime,
     wake_time: wakeTime,
     duration_minutes: duration,
     quality,
     note: String(form.note || '').trim()
-  })
-  uiRef().notify('Sleep saved')
+  }
+  const entryId = Number(form.id) || 0
+  const saved = entryId
+    ? await wellnessRepo.updateSleepLog(entryId, data)
+    : await wellnessRepo.insertSleepLog(date, data)
+  uiRef().notify(entryId ? 'Sleep updated' : 'Sleep saved')
   uiRef().bump()
   return saved
+}
+
+export async function deleteSleepLog(id) {
+  const entryId = Number(id) || 0
+  if (!entryId) throw new Error('Choose a valid sleep entry.')
+  await wellnessRepo.deleteSleepLog(entryId)
+  uiRef().notify('Sleep entry removed')
+  uiRef().bump()
 }
 
 export async function logMeditation(minutes, date = todayISO()) {
@@ -255,7 +288,13 @@ export async function getWellnessTrend(days = 7, endDate = todayISO()) {
   for (const log of waterLogs) {
     waterByDate.set(log.log_date, (waterByDate.get(log.log_date) || 0) + 1)
   }
-  const sleepByDate = new Map(sleepLogs.map(log => [log.log_date, log]))
+  const sleepByDate = new Map()
+  for (const log of sleepLogs) {
+    const current = sleepByDate.get(log.log_date) || { duration_minutes: 0, entries: 0 }
+    current.duration_minutes += Number(log.duration_minutes) || 0
+    current.entries += 1
+    sleepByDate.set(log.log_date, current)
+  }
   const stepsByDate = new Map(stepLogs.map(log => [log.log_date, log]))
   const wellnessByDate = new Map(wellnessLogs.map(log => [log.log_date, log]))
 

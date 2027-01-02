@@ -11,7 +11,7 @@ import { SHOPPING_BATCH10_TABLE_NAMES } from './shoppingBatch10Schema.js'
 import { SHOPPING_BATCH11_TABLE_NAMES } from './shoppingBatch11Schema.js'
 
 // SQLite schema. All persistent app data lives in these tables.
-export const SCHEMA_VERSION = 24
+export const SCHEMA_VERSION = 25
 
 export const TABLE_NAMES = [
   'settings',
@@ -279,7 +279,7 @@ export const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS sleep_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    log_date TEXT NOT NULL UNIQUE,
+    log_date TEXT NOT NULL,
     bedtime TEXT,
     wake_time TEXT,
     duration_minutes INTEGER NOT NULL DEFAULT 0,
@@ -382,6 +382,32 @@ export const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL
   )`
 ]
+
+// Migration 25: sleep_logs allows multiple entries per day (naps, split sleep).
+// Shared by the migration runner and schema tests.
+export const SLEEP_LOGS_V25_REBUILD = {
+  newTable: 'sleep_logs_v25',
+  oldTable: 'sleep_logs',
+  columns: [
+    'id', 'log_date', 'bedtime', 'wake_time', 'duration_minutes', 'quality', 'note',
+    'created_at', 'updated_at'
+  ],
+  selectSql: `SELECT id, log_date, bedtime, wake_time, duration_minutes, quality, note,
+    created_at, updated_at FROM sleep_logs`,
+  indexes: [`CREATE INDEX IF NOT EXISTS idx_sleep_logs_date ON sleep_logs(log_date)`]
+}
+
+export const SLEEP_LOGS_V25_TABLE = `CREATE TABLE sleep_logs_v25 (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  log_date TEXT NOT NULL,
+  bedtime TEXT,
+  wake_time TEXT,
+  duration_minutes INTEGER NOT NULL DEFAULT 0,
+  quality INTEGER NOT NULL DEFAULT 3 CHECK (quality >= 1 AND quality <= 5),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`
 
 export const INDEX_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks(due_date, status)`,
