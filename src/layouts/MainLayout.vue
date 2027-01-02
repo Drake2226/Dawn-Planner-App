@@ -111,6 +111,16 @@ watch(
   async ready => {
     if (!ready) return
     try {
+      const raw = sessionStorage.getItem('dawn.pendingUiToast')
+      if (raw) {
+        sessionStorage.removeItem('dawn.pendingUiToast')
+        const pending = JSON.parse(raw)
+        if (pending?.message) ui.notify(pending.message, pending.type || 'success', pending.duration || 3200)
+      }
+    } catch {
+      // The toast is optional; never block startup for it.
+    }
+    try {
       await gamification.refresh()
     } catch (error) {
       console.warn('[Dawn Planner] Gamification refresh skipped:', error)

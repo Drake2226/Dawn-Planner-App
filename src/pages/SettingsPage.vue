@@ -452,7 +452,7 @@
         <span class="icon-bubble icon-bubble--sm" style="background: rgba(255, 255, 255, 0.55); color: var(--tone-ink)"><Trash2 :size="17" /></span>
         <div class="grow">
           <p class="strong" style="font-size: 0.88rem">{{ number(counts.total) }} records will be deleted</p>
-          <p class="tiny">Settings and preferences are kept.</p>
+          <p class="tiny">All settings will also be reset, including your display name and app lock.</p>
         </div>
       </div>
 
@@ -477,6 +477,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
+import { Preferences } from '@capacitor/preferences'
 import {
   Save, Info, Bell, Lock, KeyRound, Database, Download, Upload, FileDown, Trash2,
   ChevronRight, ShieldCheck, LoaderCircle, CalendarDays, TriangleAlert, Sparkles
@@ -499,6 +500,14 @@ import {
 import { enrollBiometric, getBiometricAvailability, verifyBiometric } from 'src/services/BiometricService'
 
 const APP_VERSION = '1.0.0'
+const RELOAD_TOAST_KEY = 'dawn.pendingUiToast'
+const EXTRA_PREFERENCE_KEYS = [
+  'lockGraceStartedAt',
+  'dawn.focus.config.v1',
+  'dawn.ai.gatewayToken.v1',
+  'dawn.calendar.oauthPending',
+  'dawn.calendar.vaultKey'
+]
 
 const router = useRouter()
 const ui = useUiStore()
@@ -810,6 +819,22 @@ async function chooseRestoreFile() {
   }
 }
 
+async function reloadAfterDataChange(message, type = 'success', { preserveLockGrace = false } = {}) {
+  if (preserveLockGrace && settings.lock.enabled) {
+    try {
+      await Preferences.set({ key: 'lockGraceStartedAt', value: String(Date.now()) })
+    } catch {
+      // The app still reloads if the grace timestamp cannot be saved.
+    }
+  }
+  try {
+    sessionStorage.setItem(RELOAD_TOAST_KEY, JSON.stringify({ message, type, duration: 3600 }))
+  } catch {
+    // A missing toast should not block the reload.
+  }
+  window.location.reload()
+}
+
 async function runRestore() {
   if (busy.value || !restoreFile.value) return
   busy.value = 'restore'
@@ -818,9 +843,11 @@ async function runRestore() {
     restoreOpen.value = false
     restoreFile.value = null
     restoreForm.passphrase = ''
-    await refreshCounts()
-    ui.bump()
-    ui.notify(`Restored ${number(result.totalRecords)} records`, 'success', 3400)
+    await reloadAfterDataChange(
+      `Restored ${number(result.totalRecords)} records`,
+      'success',
+      { preserveLockGrace: true }
+    )
   } catch (err) {
     ui.notify(err?.message || 'Could not restore this backup.', 'error', 3800)
   } finally {
@@ -848,11 +875,15 @@ async function runClear() {
   busy.value = 'clear'
   try {
     await clearAllUserData()
+    await settings.resetAll()
+    await Promise.allSettled(EXTRA_PREFERENCE_KEYS.map(key => Preferences.remove({ key })))
     clearSheetOpen.value = false
     clearPhrase.value = ''
-    await refreshCounts()
-    ui.bump()
-    ui.notify('All records cleared', 'info', 3000)
+    profileName.value = ''
+    ui.locked = false
+    ui.lockStartedAt = 0
+    ui.sessionExpired = false
+    await reloadAfterDataChange('All records and settings cleared', 'info')
   } catch (err) {
     ui.notify(err?.message || 'Could not clear your data.', 'error')
   } finally {

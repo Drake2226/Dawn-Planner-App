@@ -1,4 +1,4 @@
-import { execute, query, run, transaction } from 'src/database/connection'
+import { execute, query, run, setForeignKeys, transaction } from 'src/database/connection'
 import { INDEX_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from 'src/database/schema/schema'
 import {
   BUDGET_INDEX_STATEMENTS,
@@ -81,7 +81,7 @@ import {
 } from 'src/database/schema/financeSchema'
 
 async function swapRebuiltTable({ newTable, oldTable, columns, selectSql, indexes = [] }) {
-  await execute('PRAGMA foreign_keys = OFF')
+  await setForeignKeys(false)
   try {
     await transaction(async () => {
       await execute(`INSERT INTO ${newTable} (${columns.join(', ')}) ${selectSql}`)
@@ -99,7 +99,7 @@ async function swapRebuiltTable({ newTable, oldTable, columns, selectSql, indexe
       }
     })
   } finally {
-    await execute('PRAGMA foreign_keys = ON')
+    await setForeignKeys(true)
   }
 }
 

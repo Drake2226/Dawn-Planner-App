@@ -135,6 +135,17 @@ export async function execute(sql) {
   return result
 }
 
+// Runs a single statement without opening an implicit transaction. SQLite
+// ignores connection PRAGMAs such as foreign_keys when they run inside one.
+export async function executeRaw(sql) {
+  const connection = getDb()
+  return connection.execute(sql, false)
+}
+
+export async function setForeignKeys(enabled) {
+  await executeRaw(`PRAGMA foreign_keys = ${enabled ? 'ON' : 'OFF'}`)
+}
+
 export async function insert(sql, values = []) {
   const connection = getDb()
   const autoCommit = transactionDepth === 0

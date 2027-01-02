@@ -1,4 +1,4 @@
-import { execute, query, runSet, transaction } from 'src/database/connection'
+import { query, runSet, setForeignKeys, transaction } from 'src/database/connection'
 import { placeholders } from './helpers'
 import { SCHEMA_VERSION, TABLE_NAMES } from 'src/database/schema/schema'
 
@@ -62,7 +62,14 @@ export async function clearAllTables() {
     if (!existing.has(table)) continue
     items.push({ statement: `DELETE FROM "${table}"`, values: [] })
   }
-  await runSet(items)
+  await setForeignKeys(false)
+  try {
+    await transaction(async () => {
+      await runSet(items)
+    })
+  } finally {
+    await setForeignKeys(true)
+  }
 }
 
 export async function restoreDatabaseRows(payload) {
@@ -101,7 +108,7 @@ export async function restoreSelectedTables(payload, selectedTables = TABLE_NAME
 
   // Restores span mutually-referencing tables (transactions <-> accounts), so
   // foreign keys are checked after a single atomic insert instead of per row.
-  await execute('PRAGMA foreign_keys = OFF')
+  await setForeignKeys(false)
   try {
     await transaction(async () => {
       await runSet(items)
@@ -111,7 +118,7 @@ export async function restoreSelectedTables(payload, selectedTables = TABLE_NAME
       }
     })
   } finally {
-    await execute('PRAGMA foreign_keys = ON')
+    await setForeignKeys(true)
   }
   return counts
 }
